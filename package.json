@@ -1,0 +1,12 @@
+{
+  "name": "rays-plant-hire",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "browser": "node test/play.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

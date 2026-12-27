@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en-IE">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Ray’s Plant Hire · Charlestown, Co. Mayo</title>
+    <meta
+      name="description"
+      content="Drive Ray’s mini digger, take on contracts across Mayo and Dublin, or fly from Knock and spot the next job. A first-person 3D plant hire game."
+    />
+    <meta name="theme-color" content="#101619" />
+    <link rel="icon" href="art/mark.svg" />
+    <link rel="preload" href="art/display.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="art/mayo.png" as="image" />
+    <link rel="stylesheet" href="ui.css" />
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <main id="home">
+      <header>
+        <button class="loc" id="flag" title="Charlestown, Co. Mayo"><i></i> Charlestown, Co. Mayo</button>
+        <div class="utils">
+          <button data-icon="sound" id="sound" aria-label="Mute" title="Sound"></button>
+          <button data-icon="help" id="help" aria-label="How to play" title="How to play"></button>
+          <button data-icon="settings" id="settings" aria-label="Settings" title="Settings"></button>
+          <button data-icon="full" id="full" aria-label="Full screen" title="Full screen"></button>
+        </div>
+      </header>
+      <div class="intro">
+        <h1>Ray’s <span>Plant Hire</span></h1>
+        <p>No job too small. No job too big.</p>
+        <nav>
+          <button id="jobs" class="primary">
+            <i data-icon="clipboard"></i>Job board<i data-icon="next"></i>
+          </button>
+          <button id="roam"><i data-icon="wheel"></i>Free roam<i data-icon="next"></i></button>
+          <button id="garage"><i data-icon="garage"></i>My fleet<i data-icon="next"></i></button>
+          <button id="fly"><i data-icon="fly"></i>Fly from Knock<i data-icon="next"></i></button>
+        </nav>
+      </div>
+      <footer>
+        <span><i data-icon="wallet"></i><b id="balance">€1,850</b></span
+        ><span id="record">0 / 10 jobs complete</span>
+      </footer>
+    </main>
+    <main id="drive" hidden>
+      <canvas id="world"></canvas>
+      <div id="hud"></div>
+    </main>
+    <dialog id="dialog"></dialog>
+  </body>
+</html>
