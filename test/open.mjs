@@ -4,7 +4,12 @@ export const url = process.env.URL || 'http://127.0.0.1:8247/'
 export async function open(w = 1440, h = 900, touch = false) {
   await mkdir('.checks', { recursive: true })
   const browser = await chromium.launch({
-    args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],
+    channel: process.env.CHROME ? 'chrome' : undefined,
+    args: process.env.NO_WEBGL
+      ? ['--disable-webgl']
+      : process.env.CHROME
+        ? []
+        : ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],
   })
   const page = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: touch })
   const errors = []
