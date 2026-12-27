@@ -30,7 +30,7 @@ try {
     await page.waitForFunction(() => !!document.querySelector('#world').getContext('2d'), null, {
       timeout: 8000,
     })
-    assert.match(await page.locator('#location').textContent, /1\/6/)
+    assert.match(await page.locator('#location').textContent(), /1\/6/)
   }
   await playable()
   await page.keyboard.down('x')

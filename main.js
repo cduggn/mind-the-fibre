@@ -1,3 +1,4 @@
+import { createPlan } from './plan.js'
 import { icon } from './icons.js'
 const $ = (id) => document.getElementById(id)
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon)
@@ -158,19 +159,53 @@ function home() {
   game = null
   document.body.classList.remove('clean', 'steer')
 }
+const overhead = new URLSearchParams(location.search).get('view') === 'plan'
+function usePlan(reason, err) {
+  if (err) console.warn(reason, err)
+  // A canvas that has held a WebGL context cannot switch to Canvas 2D.
+  const next = canvas.cloneNode(false)
+  canvas.replaceWith(next)
+  canvas = next
+  bindControls()
+  world?.renderer?.dispose()
+  world = createPlan(canvas, reason)
+}
+async function openWorld() {
+  if (overhead) return usePlan('Overhead view')
+  let gl
+  try {
+    gl =
+      canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance', alpha: true }) ||
+      canvas.getContext('webgl2')
+  } catch (err) {
+    return usePlan('WebGL 2 unavailable', err)
+  }
+  if (!gl || gl.isContextLost()) return usePlan('WebGL 2 unavailable')
+  let module
+  try {
+    module = await import('./world.js')
+  } catch (err) {
+    return usePlan('3D files unavailable', err)
+  }
+  try {
+    world = module.createWorld(canvas, gl)
+  } catch (err) {
+    usePlan('3D could not start', err)
+  }
+}
+function recover(reason, err) {
+  usePlan(reason, err)
+  world.sync(game)
+  flash(game, reason + ' · Continuing overhead', 4)
+  world.render(game)
+}
 async function deploy(j, flight = false) {
   if (loading) return
   loading = true
-  panel(
-    'Starting up',
-    'Mind the Fibre',
-    '<p>Loading the yard and checking the hydraulics…</p>',
-    home,
-    true,
-  )
+  panel('Starting up', 'Mind the Fibre', '<p>Loading the yard and checking the hydraulics…</p>', home, true)
   try {
-    const { createWorld } = await import('./world.js')
-    if (!world) world = createWorld($('world'))
+    if (!world) await openWorld()
+    if (!dialog.open) return
     game = start(s, j)
     belt.dataset.kind = ''
     if (flight === 'coast') atCoast(game)
@@ -178,18 +213,26 @@ async function deploy(j, flight = false) {
     $('drive').className = ''
     $('drive').hidden = false
     $('home').hidden = true
-    world.sync(game)
+    try {
+      world.sync(game)
+      if (world.plan && !overhead) flash(game, world.plan + ' · Playing overhead', 3)
+    } catch (err) {
+      if (world.plan) throw err
+      recover('3D scene unavailable', err)
+    }
     resume()
   } catch (err) {
-    game = null
     console.error(err)
+    home()
     panel(
-      'Couldn’t start 3D',
-      'Renderer',
-      '<p>This game needs hardware-accelerated WebGL 2. Try a current browser with graphics acceleration enabled.</p>',
+      'Couldn’t open the site',
+      'Mind the Fibre',
+      '<p id="startupError"></p><button id="retry" class="wide action primary">Try again</button>',
       home,
       true,
     )
+    $('startupError').textContent = err.message || 'The game did not finish loading.'
+    $('retry').onclick = () => deploy(j, flight)
   } finally {
     loading = false
   }
@@ -255,6 +298,7 @@ function pause() {
     'Paused',
     game.job?.title || 'Free roam',
     `
+   ${world.plan ? '<p class="note">' + world.plan + (overhead ? '' : ' · Overhead view') + '</p>' : ''}
    <button id="resume" class="wide action primary">Resume</button>
    <button id="controls" class="wide action">Controls</button>
    <button id="options" class="wide action">Settings</button>
@@ -630,7 +674,15 @@ function loop(now) {
       (game.carrying && game.autoDig === 'dig'))
   )
     game.autoDig = null
-  world.render(game)
+  if (world.plan) world.render(game)
+  else if (world.renderer.getContext().isContextLost()) recover('3D connection lost')
+  else {
+    try {
+      world.render(game)
+    } catch (err) {
+      recover('3D scene interrupted', err)
+    }
+  }
   audio(game, paused)
   monitor(dt)
   hud(game)
@@ -735,71 +787,80 @@ function switchPanel() {
 }
 $('switch').onclick = switchPanel
 let drag
-const canvas = $('world')
-canvas.oncontextmenu = (e) => e.preventDefault()
-canvas.onpointerdown = (e) => {
-  if (paused || game.phase !== 'play') return
-  if (e.button === 2) {
-    if (game.active === 'digger') {
-      game.autoDig = null
-      dump(game)
+let canvas = $('world')
+bindControls()
+function bindControls() {
+  canvas.oncontextmenu = (e) => e.preventDefault()
+  canvas.onpointerdown = (e) => {
+    if (paused || game.phase !== 'play') return
+    if (e.button === 2) {
+      if (game.active === 'digger') {
+        game.autoDig = null
+        dump(game)
+      }
+      if (game.active === 'foot') inspect(game)
+      return
     }
-    if (game.active === 'foot') inspect(game)
-    return
-  }
-  canvas.setPointerCapture(e.pointerId)
-  drag = {
-    id: e.pointerId,
-    x: e.clientX,
-    y: e.clientY,
-    time: game.time,
-    yaw: driver(game).yaw,
-    start: game.look || { x: 0, y: 0 },
-  }
-}
-canvas.onpointermove = (e) => {
-  if (!drag || drag.id !== e.pointerId || paused) return
-  const dx = e.clientX - drag.x,
-    dy = e.clientY - drag.y
-  if (Math.hypot(dx, dy) < 5 && !drag.moved) return
-  drag.moved = true
-  const foot = game.active === 'foot'
-  game.walkTo = null
-  if (foot) driver(game).yaw = wrap(drag.yaw - dx * 0.006)
-  game.look = {
-    x: foot ? 0 : drag.start.x - dx * 0.006,
-    y: Math.max(-0.85, Math.min(0.78, drag.start.y - dy * 0.006)),
-  }
-}
-canvas.onpointerup = (e) => {
-  if (!drag || paused || !game || drag.id !== e.pointerId || drag.moved) return
-  const k = game.active
-  if (k === 'digger') tapTool()
-  if (k === 'foot') {
-    const c = world.camera
-    const p = c.position
-      .clone()
-      .set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2, 0.55)
-      .unproject(c)
-      .sub(c.position)
-      .normalize()
-    if (p.y < -0.01) {
-      const dest = c.position.clone().addScaledVector(p, -c.position.y / p.y)
-      game.walkTo = dest
-      game.pathStarted = game.time
-      game.inspectUntil = 0
+    canvas.setPointerCapture(e.pointerId)
+    drag = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      time: game.time,
+      yaw: driver(game).yaw,
+      start: game.look || { x: 0, y: 0 },
     }
   }
-}
-canvas.onlostpointercapture = () => (drag = null)
-canvas.onwheel = (e) => {
-  e.preventDefault()
-  if (paused) return
-  const d = Math.sign(e.deltaY)
-  if (game.active === 'digger' && !e.shiftKey) game.reach = Math.min(1, Math.max(0, game.reach - d * 0.09))
-  else if (game.camera === 0 && game.active !== 'foot')
-    game.lens = Math.max(1, Math.min(2.1, (game.lens || 1) - d * 0.1))
-  else game.zoom = Math.max(0.56, Math.min(2, (game.zoom || 1) + d * 0.11))
+  canvas.onpointermove = (e) => {
+    if (!drag || drag.id !== e.pointerId || paused) return
+    const dx = e.clientX - drag.x,
+      dy = e.clientY - drag.y
+    if (Math.hypot(dx, dy) < 5 && !drag.moved) return
+    drag.moved = true
+    const foot = game.active === 'foot'
+    game.walkTo = null
+    if (foot) driver(game).yaw = wrap(drag.yaw - dx * 0.006)
+    game.look = {
+      x: foot ? 0 : drag.start.x - dx * 0.006,
+      y: Math.max(-0.85, Math.min(0.78, drag.start.y - dy * 0.006)),
+    }
+  }
+  canvas.onpointerup = (e) => {
+    if (!drag || paused || !game || drag.id !== e.pointerId || drag.moved) return
+    const k = game.active
+    if (k === 'digger') tapTool()
+    if (k === 'foot') {
+      if (world.plan) {
+        game.walkTo = world.destination(e.clientX, e.clientY)
+        game.pathStarted = game.time
+        game.inspectUntil = 0
+        return
+      }
+      const c = world.camera
+      const p = c.position
+        .clone()
+        .set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2, 0.55)
+        .unproject(c)
+        .sub(c.position)
+        .normalize()
+      if (p.y < -0.01) {
+        const dest = c.position.clone().addScaledVector(p, -c.position.y / p.y)
+        game.walkTo = dest
+        game.pathStarted = game.time
+        game.inspectUntil = 0
+      }
+    }
+  }
+  canvas.onlostpointercapture = () => (drag = null)
+  canvas.onwheel = (e) => {
+    e.preventDefault()
+    if (paused) return
+    const d = Math.sign(e.deltaY)
+    if (game.active === 'digger' && !e.shiftKey) game.reach = Math.min(1, Math.max(0, game.reach - d * 0.09))
+    else if (game.camera === 0 && game.active !== 'foot')
+      game.lens = Math.max(1, Math.min(2.1, (game.lens || 1) - d * 0.1))
+    else game.zoom = Math.max(0.56, Math.min(2, (game.zoom || 1) + d * 0.11))
+  }
 }
 import { mini, chart } from './gps.js'
 $('hud').insertAdjacentHTML(
@@ -850,7 +911,9 @@ function markers(g) {
   for (const j of [...jobs].sort((a, b) => distance(a.origin, driver(g)) - distance(b.origin, driver(g)))) {
     if (distinct.has(j.at)) continue
     if (distance(a, j.origin) > 1100) continue
-    const p = world.camera.position.clone().set(j.origin.x, 7, j.origin.z).project(world.camera)
+    const p = world.plan
+      ? world.project(j.origin)
+      : world.camera.position.clone().set(j.origin.x, 7, j.origin.z).project(world.camera)
     if (p.z < -1 || p.z > 1 || Math.abs(p.x) > 0.86 || Math.abs(p.y) > 0.76) continue
     const x = (p.x + 1) * 50,
       y = (1 - p.y) * 50
@@ -906,6 +969,7 @@ function settings(close = dismiss) {
     'Settings',
     'Display and audio',
     `
+ ${game ? '' : '<button id="mode" class="wide action">' + (overhead ? 'Try automatic 3D' : 'Use overhead view without WebGL') + '</button>'}
  <p>Render resolution</p>
  ${[
    ['eco', 'Economy', '720p budget · shadows off'],
@@ -925,6 +989,10 @@ function settings(close = dismiss) {
     close,
     true,
   )
+  if ($('mode'))
+    $('mode').onclick = () => {
+      location.search = overhead ? '?view=auto' : '?view=plan'
+    }
   dialog.querySelectorAll('[data-q]').forEach(
     (btn) =>
       (btn.onclick = () => {
@@ -961,7 +1029,7 @@ function monitor(dt) {
   spent += dt
   if (spent < 1300) return
   const slow = times.sort((a, b) => a - b)[Math.ceil(times.length * 0.95) - 1]
-  const info = world.renderer.info.render
+  const info = world.renderer?.info.render
   updateText(
     'fps',
     Math.round((times.length * 1000) / spent) +
@@ -971,11 +1039,9 @@ function monitor(dt) {
       canvas.width +
       '×' +
       canvas.height +
-      ' · ' +
-      info.calls +
-      ' draws · ' +
-      Math.round(info.triangles / 1000) +
-      'k tris',
+      (info
+        ? ' · ' + info.calls + ' draws · ' + Math.round(info.triangles / 1000) + 'k tris'
+        : ' · Overhead'),
   )
   times = []
   spent = 0

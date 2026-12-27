@@ -47,8 +47,12 @@ Hold **W** on runway 08 to take off. Use **A** and **D** to bank, **R** and **F*
 
 ## Display and testing
 
-Use a WebGL 2 browser with hardware acceleration. **Settings** includes three render budgets and a performance display. [Graphics and frame times](PERFORMANCE.md) explains what the numbers mean. The [reference notes](REFERENCES.md) cover the fictional geography, source photos, news references and credits.
+The game starts in 3D when WebGL 2 is available. If 3D fails to load or the browser loses graphics access, the same job continues in an overhead view. [Play without WebGL](https://cduggn.github.io/rays-plant-hire/?view=plan) to go straight to that view. It uses the same saves, tools and controls. V changes map scale and orientation in place of cab cameras.
+
+**Settings** includes three render budgets and a performance display. [Graphics and frame times](PERFORMANCE.md) explains what the numbers mean. The [reference notes](REFERENCES.md) cover the fictional geography, source photos, news references and credits.
 
 The site uses static files. Serve the repository root with `python3 -m http.server 8247 --bind 127.0.0.1` and open [the local game](http://127.0.0.1:8247/). The game needs no build or sign-in. Run `npm test` with Node.js. For browser tests, install the development dependencies with `npm install` and `npx playwright install chromium`, then use `npm run browser` followed by `node test/mobile.mjs` and `node test/offscript.mjs` while the server is running. Set the URL environment variable to test a hosted copy.
+
+Run `CHROME=1 node test/startup.mjs` to simulate graphics loss and an unavailable 3D module in a temporary Chrome profile. Use `CHROME=1 NO_WEBGL=1 node test/play.mjs` to play all ten contracts with WebGL disabled in the test browser.
 
 The [original development log](decisions.tsv) covers the first 48 iterations. The [refinement log](refinements.tsv) covers 30 further changes and their checks.

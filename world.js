@@ -91,9 +91,10 @@ function backdrop(scene) {
   scene.add(sky)
   return sky
 }
-export function createWorld(canvas) {
+export function createWorld(canvas, context) {
   const renderer = new T.WebGLRenderer({
     canvas,
+    context,
     antialias: true,
     logarithmicDepthBuffer: true,
     powerPreference: 'high-performance',
