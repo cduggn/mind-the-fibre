@@ -163,7 +163,7 @@ async function deploy(j, flight = false) {
   loading = true
   panel(
     'Starting up',
-    'Groundwork · Mayo',
+    'Mind the Fibre',
     '<p>Loading the yard and checking the hydraulics…</p>',
     home,
     true,
