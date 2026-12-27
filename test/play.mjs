@@ -71,6 +71,12 @@ try {
     await page.keyboard.up('Space')
     await page.keyboard.up('x')
     console.log('Job', j + 1, 'paid', (await progress()).cash)
+    if (j === 6) {
+      await click('Walk the finished site')
+      await wait('#moss')
+      assert.equal(await page.locator('#hold').isVisible(), false)
+      await press('Escape')
+    }
     await click('Main menu')
   }
   await click('My fleet')

@@ -14,7 +14,9 @@ The fuel convoy draws on [reporting on the April 2026 protests](https://www.iris
 
 ## Assets
 
-The title artwork was generated for this project. The playable scenery, instruments, hydraulics, vehicles and attachments are built with geometry in the browser. The engine and horn use Web Audio. The visual references above are linked here for context. Their photographs are not distributed with the game.
+The title artwork was generated for this project. The playable scenery, instruments, hydraulics, vehicles and attachments are built with geometry in the browser. The Atlantic headland, island and lighthouse form a fictional stretch of coast. The README image is a screenshot taken during play.
+
+The Sound plugin generated the diesel and crowd loops, Ray’s 16 spoken lines and two original instrumental radio tracks. Ray uses a stock synthetic Scottish voice. West FM plays ’80s-style synth pop and Atlantic plays ’90s-style guitar music. Web Audio mixes the recordings with synthesised effects, mutes the radio on foot and positions the crowd relative to the camera. The visual references above are linked here for context. Their photographs are not distributed with the game.
 
 * [Three.js licence](lib/THREE-LICENSE.txt)
 * [Big Shoulders licence](art/display-license.txt)

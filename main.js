@@ -1,11 +1,16 @@
 import { icon } from './icons.js'
 const $ = (id) => document.getElementById(id)
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon)
-import { jobs, tools, places, point, distance, bearing, wrap } from './sites.js'
+import { jobs, tools, places, penalty, distance, bearing, wrap } from './sites.js'
 import {
   start,
   driver,
   initialSave,
+  review,
+  atCoast,
+  inspect,
+  dump,
+  breakable,
   restore,
   name,
   ready,
@@ -56,6 +61,9 @@ function panel(title, subtitle, html, close = dismiss, small = false) {
   paused = true
   audio(game, true)
   keys.clear()
+  finger.x = finger.y = 0
+  finger.id = null
+  drag = null
   onClose = close
   dialog.className = small ? 'small' : ''
   dialog.innerHTML = `<header><div><div class="kicker">${subtitle}</div><h2>${title}</h2></div><button id="close" class="square" aria-label="Close">${icon('close')}</button></header>${html}`
@@ -67,48 +75,50 @@ dialog.oncancel = (e) => {
   e.preventDefault()
   onClose?.()
 }
-function board(selected = jobs.find((j) => !s.best[j.id]) || jobs[0], close = dismiss) {
+function board(selected = jobs.find((j) => !(j.id in s.best)) || jobs[0], close = dismiss) {
   panel(
     'Job board',
-    'Dispatch   /   ' + euro(s.cash),
+    (s.owed ? 'Next job unpaid   /   ' : 'Dispatch   /   ') + euro(s.cash),
     `
-  <div class="jobs"><div id="list">${jobs
+  <div class="jobs"><div id="list">${(s.owed ? [penalty, ...jobs] : jobs)
     .map(
       (
         j,
         i,
-      ) => `<button data-job="${i}"><span class="num">${s.best[j.id] ? '✓' : String(i + 1).padStart(2, '0')}</span>
-    <div><b>${j.title}</b><small>${j.local}</small></div><em>${euro(j.fee)}</em></button>`,
+      ) => `<button data-job="${jobs.indexOf(j)}"><span class="num">${j.id in s.best ? '✓' : j === penalty ? '★' : String(jobs.indexOf(j) + 1).padStart(2, '0')}</span>
+    <div><b>${j.title}</b><small>${j.local}</small></div><em>${s.owed ? 'Unpaid' : euro(j.fee)}</em></button>`,
     )
     .join('')}</div>
     <div id="detail"></div>
   </div>
-  <div class="hint">Follow the numbered route or take any job now.</div>`,
+  <div class="hint">${s.owed ? 'One unpaid job due. Collect the club cones or finish any other job.' : 'Follow the numbered route or take any job now.'}</div>`,
     close,
   )
   function choose(j) {
-    const hired = !s.owned.includes(j.tool)
-    const bonus = s.seen.includes(j.id)
-    const next = jobs.find((row) => !s.best[row.id])
+    const hired = !s.owed && !s.owned.includes(j.tool)
+    const bonus = !s.owed && s.seen.includes(j.id)
+    const next = jobs.find((row) => !(row.id in s.best))
     const tool = tools[j.tool]
     dialog
       .querySelectorAll('[data-job]')
-      .forEach((btn) => btn.classList.toggle('selected', jobs[btn.dataset.job] === j))
+      .forEach((btn) => btn.classList.toggle('selected', (jobs[btn.dataset.job] || penalty) === j))
     $('detail').innerHTML =
       `<div class="kicker">${next === j ? 'Recommended · ' : ''}${['', 'Easy', 'Skilled', 'Expert'][j.difficulty]}</div>
     <h3>${j.title}</h3><p>${j.brief}</p>
     <section>
       <div class="line">Work <b>${j.verb} · ${j.n} sections</b></div>
       <div class="line">Fitted tool <b>${tool.name}</b></div>
-      <div class="line">Tool hire <b>${hired ? euro(Math.round(tool.price * 0.15)) : 'Owned'}</b></div>
+      <div class="line">Tool hire <b>${s.owed ? 'Covered' : hired ? euro(Math.round(tool.price * 0.15)) : 'Owned'}</b></div>
       ${bonus ? '<div class="line">Aerial survey <strong>+€300</strong></div>' : ''}
-      <div class="line">Take home <strong>${euro(j.fee + (bonus ? 300 : 0) - (hired ? Math.round(tool.price * 0.15) : 0))}</strong></div>
+      <div class="line">Take home <strong>${euro(s.owed ? 0 : j.fee + (bonus ? 300 : 0) - (hired ? Math.round(tool.price * 0.15) : 0))}</strong></div>
       <button id="take" class="wide action primary">Start job ${icon('next')}</button>
     </section>`
     $('take').onclick = () => deploy(j)
   }
-  dialog.querySelectorAll('[data-job]').forEach((btn) => (btn.onclick = () => choose(jobs[btn.dataset.job])))
-  choose(selected)
+  dialog
+    .querySelectorAll('[data-job]')
+    .forEach((btn) => (btn.onclick = () => choose(jobs[btn.dataset.job] || penalty)))
+  choose(s.owed && selected === jobs.find((j) => !(j.id in s.best)) ? penalty : selected)
   $('list').querySelector('.selected').scrollIntoView({ block: 'nearest' })
 }
 $('jobs').onclick = () => board()
@@ -121,6 +131,10 @@ $('hud').innerHTML = `
  <button id="switch" aria-label="Vehicles" title="Vehicles · Tab">${icon('wheel')}</button>
  <button id="pause" aria-label="Pause" title="Pause · Escape">${icon('pause')}</button>
  </div>
+ <div id="belt">
+ <button id="exit">Step out · E</button><button id="dig">Dig · Q</button><button id="tip">Tip soil · G</button><button id="hydraulics">Arm controls</button><button id="align"></button>
+ <button id="inspect">Inspect · F</button><button id="moss">Call Moss</button><button id="radio">Radio</button><button id="day"></button><button id="light"></button><button id="steer">Steering pad</button></div>
+ <div id="levers" class="glass" hidden></div><div id="caption" hidden><b>Ray</b> <span id="line"></span></div>
  <div class="glass" id="hint"></div><div id="msg" hidden></div>
  <div id="speed" class="glass"></div>
  <div id="fps" class="glass" hidden></div>
@@ -142,16 +156,25 @@ function home() {
   $('home').hidden = false
   $('drive').hidden = true
   game = null
+  document.body.classList.remove('clean', 'steer')
 }
 async function deploy(j, flight = false) {
   if (loading) return
   loading = true
-  panel('Starting up', 'Ray’s Plant Hire', '<p>Loading the yard and checking the hydraulics…</p>', home, true)
+  panel(
+    'Starting up',
+    'Groundwork · Mayo',
+    '<p>Loading the yard and checking the hydraulics…</p>',
+    home,
+    true,
+  )
   try {
     const { createWorld } = await import('./world.js')
     if (!world) world = createWorld($('world'))
     game = start(s, j)
-    if (flight) flyFromKnock(game)
+    belt.dataset.kind = ''
+    if (flight === 'coast') atCoast(game)
+    else if (flight) flyFromKnock(game)
     $('drive').className = ''
     $('drive').hidden = false
     $('home').hidden = true
@@ -191,23 +214,27 @@ $('flag').onclick = () => {
     }
   }
 }
+$('shore').onclick = () => deploy(null, 'coast')
 $('roam').onclick = () => deploy(null)
 $('fly').onclick = () => deploy(null, true)
 function pay() {
   save()
   const { job, pay } = game
-  const next = jobs.find((j) => !s.best[j.id])
+  const next = jobs.find((j) => !(j.id in s.best))
   panel(
     'Job complete',
     job.local,
     `<h3>${job.title}</h3>
-   <div class="line">Agreed fee <b>${euro(job.fee)}</b></div>
+   ${game.free ? '<p>Community work completed. The club has signed off your unpaid shift.</p>' : '<div class="line">Agreed fee <b>' + euro(job.fee) + '</b></div>'}
+   ${game.fine ? '<div class="line">Fines already paid <b>' + euro(game.fine) + '</b></div>' : ''}
+   ${s.owed ? '<p>Property damage reported. Your next job is unpaid.</p>' : ''}
    <div class="line">Tool hire <b>−${euro(pay.rent)}</b></div>
    ${pay.bonus ? '<div class="line">Aerial survey <b>€300</b></div>' : ''}
    <div class="line">Earned <strong>${euro(pay.pay)}</strong></div>
    <div class="line">Balance <strong>${euro(s.cash)}</strong></div>
    ${next ? '' : '<p>All ten contracts complete. Ray’s books are full.</p>'}
    <button id="more" class="action primary wide">Job board</button>
+   <button id="checkWork" class="action wide">Walk the finished site</button>
    <button id="end" class="action wide">Main menu</button>`,
     home,
     true,
@@ -215,6 +242,10 @@ function pay() {
   $('more').onclick = () => {
     home()
     board()
+  }
+  $('checkWork').onclick = () => {
+    review(game)
+    resume()
   }
   $('end').onclick = home
 }
@@ -233,7 +264,7 @@ function pause() {
     true,
   )
   $('resume').onclick = resume
-  $('reset').onclick = () => deploy(game.job, game.active === 'plane')
+  $('reset').onclick = () => deploy(game.job, game.coastal ? 'coast' : game.active === 'plane')
   $('quit').onclick = home
   $('controls').onclick = () => help(resume)
   $('options').onclick = () => settings(resume)
@@ -241,17 +272,79 @@ function pause() {
 $('pause').onclick = pause
 const held = (...names) => names.some((k) => keys.has(k))
 function input() {
+  const g = game,
+    a = driver(g),
+    walking = g.active === 'foot'
+  const axis = (positive, negative) => Number(held(positive)) - Number(held(negative))
+  let drive = finger.y || Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown'))
+  let turn = finger.x || axis('ArrowLeft', 'ArrowRight') || (walking ? 0 : axis('KeyA', 'KeyD'))
+  const strafe = walking ? axis('KeyD', 'KeyA') : 0
+  if (drive || turn || strafe || (g.blocked && g.pathStarted < g.time - 0.25)) g.walkTo = null
+  if (walking && g.walkTo) {
+    const diff = wrap(bearing(a, g.walkTo) - a.yaw)
+    turn = Math.max(-1, Math.min(1, diff * 4))
+    if (distance(a, g.walkTo) < 0.47) {
+      g.walkTo = null
+      turn = 0
+    } else drive = Math.abs(diff) < 0.34 ? 1 : 0
+  }
+
   return {
-    drive: finger.y || Number(held('KeyW', 'ArrowUp')) - Number(held('KeyS', 'ArrowDown')),
-    turn: finger.x || Number(held('KeyA', 'ArrowLeft')) - Number(held('KeyD', 'ArrowRight')),
-    lift: Number(held('KeyR')) - Number(held('KeyF')),
-    extend: Number(held('KeyI')) - Number(held('KeyK')),
+    drive,
+    turn,
+    strafe,
+    run: held('ShiftLeft', 'ShiftRight'),
+    jump: held('Space'),
+    swing: axis('KeyU', 'KeyO'),
+    curl: axis('BracketRight', 'BracketLeft'),
+    lift: axis('KeyR', 'KeyF'),
+    extend: axis('KeyI', 'KeyK'),
     assist: held('KeyX'),
-    work: held('Space'),
+    dig: held('KeyQ') || g.autoDig === 'dig',
+    work: held('Space') || g.autoDig === 'work',
   }
 }
+function stepOut() {
+  enter(game)
+  game.autoDig = null
+  game.walkTo = null
+  game.look = null
+  game.zoom = 1
+  keys.clear()
+}
+function tapTool(manual = false) {
+  if (game.active !== 'digger') return
+  if (game.soil && !breakable(game) && (!ready(game) || manual)) {
+    dump(game)
+    return
+  }
+  game.autoDig = !manual && ready(game) ? 'work' : 'dig'
+  game.autoStop = game.time + 2.5
+  game.latched = false
+}
+function callDog() {
+  game.called = !game.called
+  game.say = 'dog'
+  game.fx = 'whistle'
+  flash(game, game.called ? 'Moss · Here' : 'Moss · Heel')
+}
+function radio() {
+  s.sound = true
+  s.radio = (s.radio + 1) % 3
+  refreshSound()
+  save()
+  flash(game, ['Radio off', 'West FM · 80s synth pop', 'Atlantic · 90s guitar'][s.radio])
+}
+function sun() {
+  game.night = !game.night
+  game.lights = game.night
+  flash(game, game.night ? 'Blue hour · Lights on' : 'Daylight')
+}
+function lamp() {
+  game.lights = !game.lights
+  flash(game, game.lights ? 'Lights on' : 'Lights off', 1.25)
+}
 function camera() {
-  if (game.active === 'foot') return
   game.look = null
   game.camera = (game.camera + 1) % 3
 }
@@ -268,19 +361,40 @@ window.addEventListener('keydown', (e) => {
   }
   if (game.phase !== 'play') return
   switch (e.code) {
+    case 'KeyG':
+      game.autoDig = null
+      dump(game)
+      break
+    case 'KeyF':
+      inspect(game)
+      break
+    case 'KeyN':
+      radio()
+      break
+    case 'KeyY':
+      sun()
+      break
+    case 'KeyZ':
+      document.body.classList.toggle('clean')
+      break
     case 'KeyH':
+      if (game.active === 'foot') {
+        callDog()
+        break
+      }
       if (s.sound) horn()
       special(game)
       break
     case 'KeyC':
       game.look = null
+      game.zoom = game.lens = 1
+      game.align = true
       break
     case 'KeyV':
       camera()
       break
     case 'KeyE':
-      enter(game)
-      game.look = null
+      stepOut()
       break
     case 'KeyT':
       hitch(game)
@@ -290,6 +404,7 @@ window.addEventListener('keydown', (e) => {
       break
     case 'KeyL':
       if (game.active === 'plane') game.approach = 0
+      else lamp()
       break
     case 'Space':
       if (game.active === 'plane') {
@@ -313,12 +428,12 @@ window.addEventListener('blur', pause)
 window.addEventListener('resize', () => world?.resize(s.quality))
 function touchHint(g) {
   const k = g.active
-  updateText('use', k === 'digger' ? 'Work' : k === 'plane' ? 'Survey' : k === 'foot' ? 'Enter' : 'Step out')
-  $('lineup').hidden = k !== 'digger' || !g.job
+  updateText('use', k === 'digger' ? 'Work' : k === 'plane' ? 'Survey' : k === 'foot' ? 'Jump' : 'Step out')
+  $('lineup').hidden = k !== 'digger' || !target(g)
   $('altUp').hidden = $('altDown').hidden = k !== 'plane' && (k !== 'digger' || !!g.job)
   if (k === 'plane') return driver(g).y > 1 ? 'Fly over a job and tap Survey' : 'Hold forward to take off'
   if (k !== 'digger') return k === 'foot' ? 'Walk to a cab to enter' : 'Steer with the pad'
-  if (!g.job) return 'Use the wheel icon to change vehicles'
+  if (!target(g)) return 'Dig anywhere · Open Arm controls to swing'
   if (g.tool !== g.job.tool) return 'Fit the ' + tools[g.job.tool].name
   if (ready(g)) return 'Hold Work to ' + (g.carrying ? 'set down' : g.job.verb.toLowerCase())
   return 'Hold Line up to reach the next mark'
@@ -337,14 +452,17 @@ function instruction(g) {
     const k = nearest(g)
     return distance(a, g.actors[k]) < 4.7
       ? `<kbd>E</kbd> Enter ${name(g, k)}`
-      : 'Walk to a vehicle or press Tab'
+      : 'Click to walk · Shift to run · F to inspect'
   }
   if (g.active !== 'digger') {
     return ['bus', 'ice'].includes(g.active)
       ? 'WASD drive · E step out'
       : `<kbd>T</kbd> ${g.towing === g.active ? 'Unhitch' : 'Couple'} trailer · <kbd>B</kbd> ${g.loaded ? 'Unload' : 'Load'} digger`
   }
-  if (!target(g)) return '<kbd>WASD</kbd> Move · <kbd>E</kbd> Step out · <kbd>J</kbd> Jobs'
+  if (breakable(g)) return breakable(g).label + ' · <kbd>Q</kbd> demolish · €750 fine'
+  if (g.soil) return '<kbd>U O</kbd> Swing · Right-click to tip'
+  if (!target(g)) return 'Click to dig · Scroll for reach · <kbd>U O</kbd> Swing'
+
   if (g.tool !== g.job.tool) return 'Open Vehicles and fit the ' + tools[g.job.tool].name
   if (ready(g))
     return (
@@ -368,6 +486,85 @@ function updateText(id, content) {
   const el = $(id)
   if (el.textContent !== content) el.textContent = content
 }
+const belt = $('belt')
+function syncBelt(g) {
+  const k = g.active
+  if (belt.dataset.kind !== k) {
+    belt.dataset.kind = k
+    const foot = k === 'foot'
+    $('exit').hidden = k === 'plane' && driver(g).y > 1
+    $('inspect').hidden = $('moss').hidden = !foot
+    $('radio').hidden = foot
+    $('dig').hidden = $('tip').hidden = k !== 'digger'
+    $('levers').hidden = true
+    $('hydraulics').hidden = k !== 'digger'
+    $('speed').hidden = foot
+    if (foot) $('msg').hidden = true
+  }
+  $('exit').hidden = k === 'plane' && driver(g).y > 1
+  const walk = k === 'foot'
+  updateText(
+    'exit',
+    walk ? (distance(driver(g), g.actors[nearest(g)]) < 4.7 ? 'Enter · E' : 'Find a cab') : 'Step out · E',
+  )
+  updateText(
+    'radio',
+    !s.sound ? 'Sound off' : s.radio === 1 ? 'West FM · 80s' : s.radio === 2 ? 'Atlantic · 90s' : 'Radio off',
+  )
+  updateText('dig', k === 'digger' && breakable(g) ? 'Demolish' : 'Dig · Q')
+  $('tip').disabled = !g.soil
+  $('align').hidden = k !== 'digger' || Math.abs(g.swing) < 0.04
+  if (!$('align').hidden)
+    updateText(
+      'align',
+      'Centre ' + Math.round((Math.abs(g.swing) * 180) / Math.PI) + '° ' + (g.swing > 0 ? 'L' : 'R'),
+    )
+  updateText('tip', g.soil ? 'Tip soil · G' : 'Empty')
+  updateText('light', g.lights ? 'Lights off' : 'Lights on')
+  updateText('day', g.night ? 'Daylight' : 'Blue hour')
+}
+$('exit').onclick = () => {
+  if (game.active === 'foot' && distance(driver(game), game.actors[nearest(game)]) >= 4.7) switchPanel()
+  else stepOut()
+}
+$('radio').onclick = radio
+$('moss').onclick = callDog
+$('inspect').onclick = () => inspect(game)
+$('dig').onclick = () => tapTool(true)
+$('tip').onclick = () => dump(game)
+$('light').onclick = lamp
+$('align').onclick = () => {
+  game.align = true
+  game.look = null
+}
+$('day').onclick = sun
+$('hydraulics').onclick = () => {
+  $('levers').hidden = !$('levers').hidden
+}
+$('steer').onclick = () => document.body.classList.toggle('steer')
+$('levers').innerHTML = [
+  ['Swing left', 'U'],
+  ['Swing right', 'O'],
+  ['Raise', 'R'],
+  ['Lower', 'F'],
+  ['Extend', 'I'],
+  ['Retract', 'K'],
+  ['Curl', ']'],
+  ['Open', '['],
+  ['Work', 'Space'],
+  ['Line up', 'X'],
+]
+  .map(([label, key]) => `<button data-hold="${key}">${label}<kbd>${key}</kbd></button>`)
+  .join('')
+for (const btn of $('levers').children) {
+  const name = btn.dataset.hold
+  const key = { '[': 'BracketLeft', ']': 'BracketRight', Space: 'Space' }[name] || 'Key' + name
+  btn.onpointerdown = (e) => {
+    btn.setPointerCapture(e.pointerId)
+    keys.add(key)
+  }
+  btn.onlostpointercapture = () => keys.delete(key)
+}
 let lastHint
 function hud(g) {
   const a = driver(g),
@@ -377,18 +574,31 @@ function hud(g) {
     markers(g)
     g.gpsAt = g.time + 0.1
   }
-  $('hold').hidden = j?.id !== 'snow' || g.active === 'plane'
+  syncBelt(g)
+  $('caption').hidden = !g.caption || !(g.time < g.quietUntil)
+  updateText('line', g.caption || '')
+  if (g.dirty) {
+    save()
+    g.dirty = false
+  }
+  $('hold').hidden = j?.id !== 'snow' || g.active === 'plane' || !!g.pay
   $('drive').classList.toggle('cinema', g.phase === 'landing')
   updateText(
     'location',
-    j ? j.local + ' · ' + g.done + '/' + j.n : g.active === 'plane' ? 'Aerial survey' : 'Free roam',
+    j
+      ? j.local + ' · ' + g.done + '/' + j.n
+      : g.active === 'plane'
+        ? 'Aerial survey'
+        : g.coastal
+          ? 'Atlantic coast'
+          : 'Free roam',
   )
-  updateText('task', j?.title || name(g))
-  $('workTrack').hidden = !j
+  updateText('task', g.active === 'foot' ? 'On foot' : j?.title || name(g))
+  $('workTrack').hidden = !j || !!g.pay
   if (j) $('workTrack').firstChild.style.width = ((g.done + g.progress) / j.n) * 100 + '%'
   $('msg').hidden = g.time >= g.until
   updateText('msg', g.notice)
-  const hint = touch ? touchHint(g) : instruction(g)
+  const hint = touch || document.body.classList.contains('steer') ? touchHint(g) : instruction(g)
   if (hint !== lastHint) {
     $('hint').innerHTML = hint + '<small>WASD to move · Drag to look · Tab for vehicles</small>'
     lastHint = hint
@@ -412,6 +622,14 @@ function loop(now) {
     tick(game, i, 1 / 60)
     acc -= 1 / 60
   }
+  if (
+    game.autoDig &&
+    (game.latched ||
+      game.autoStop < game.time ||
+      (game.autoDig === 'work' && !ready(game)) ||
+      (game.carrying && game.autoDig === 'dig'))
+  )
+    game.autoDig = null
   world.render(game)
   audio(game, paused)
   monitor(dt)
@@ -518,20 +736,71 @@ function switchPanel() {
 $('switch').onclick = switchPanel
 let drag
 const canvas = $('world')
+canvas.oncontextmenu = (e) => e.preventDefault()
 canvas.onpointerdown = (e) => {
-  if (paused) return
+  if (paused || game.phase !== 'play') return
+  if (e.button === 2) {
+    if (game.active === 'digger') {
+      game.autoDig = null
+      dump(game)
+    }
+    if (game.active === 'foot') inspect(game)
+    return
+  }
   canvas.setPointerCapture(e.pointerId)
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: game.look || { x: 0, y: 0 } }
+  drag = {
+    id: e.pointerId,
+    x: e.clientX,
+    y: e.clientY,
+    time: game.time,
+    yaw: driver(game).yaw,
+    start: game.look || { x: 0, y: 0 },
+  }
 }
 canvas.onpointermove = (e) => {
   if (!drag || drag.id !== e.pointerId || paused) return
+  const dx = e.clientX - drag.x,
+    dy = e.clientY - drag.y
+  if (Math.hypot(dx, dy) < 5 && !drag.moved) return
+  drag.moved = true
+  const foot = game.active === 'foot'
+  game.walkTo = null
+  if (foot) driver(game).yaw = wrap(drag.yaw - dx * 0.006)
   game.look = {
-    x: drag.start.x - (e.clientX - drag.x) * 0.006,
-    y: Math.max(-0.8, Math.min(0.85, drag.start.y - (e.clientY - drag.y) * 0.006)),
+    x: foot ? 0 : drag.start.x - dx * 0.006,
+    y: Math.max(-0.85, Math.min(0.78, drag.start.y - dy * 0.006)),
+  }
+}
+canvas.onpointerup = (e) => {
+  if (!drag || paused || !game || drag.id !== e.pointerId || drag.moved) return
+  const k = game.active
+  if (k === 'digger') tapTool()
+  if (k === 'foot') {
+    const c = world.camera
+    const p = c.position
+      .clone()
+      .set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2, 0.55)
+      .unproject(c)
+      .sub(c.position)
+      .normalize()
+    if (p.y < -0.01) {
+      const dest = c.position.clone().addScaledVector(p, -c.position.y / p.y)
+      game.walkTo = dest
+      game.pathStarted = game.time
+      game.inspectUntil = 0
+    }
   }
 }
 canvas.onlostpointercapture = () => (drag = null)
-canvas.ondblclick = () => (game.look = null)
+canvas.onwheel = (e) => {
+  e.preventDefault()
+  if (paused) return
+  const d = Math.sign(e.deltaY)
+  if (game.active === 'digger' && !e.shiftKey) game.reach = Math.min(1, Math.max(0, game.reach - d * 0.09))
+  else if (game.camera === 0 && game.active !== 'foot')
+    game.lens = Math.max(1, Math.min(2.1, (game.lens || 1) - d * 0.1))
+  else game.zoom = Math.max(0.56, Math.min(2, (game.zoom || 1) + d * 0.11))
+}
 import { mini, chart } from './gps.js'
 $('hud').insertAdjacentHTML(
   'beforeend',
@@ -608,8 +877,8 @@ function mute() {
 }
 refreshSound()
 $('sound').onclick = mute
-window.addEventListener('pointerdown', unlock, { once: true })
-window.addEventListener('keydown', unlock, { once: true })
+window.addEventListener('pointerdown', unlock)
+window.addEventListener('keydown', unlock)
 $('full').hidden = !document.fullscreenEnabled
 $('full').onclick = async () => {
   if (document.fullscreenElement) await document.exitFullscreen()
@@ -620,10 +889,12 @@ function help(close = dismiss) {
     'How to play',
     'Operator’s handbook',
     `
- <p><strong>In the cab</strong> · WASD or arrows drive and turn. Hold Space to use the tool over the green mark. Advance to each stake. Hold X to line up automatically. The grab needs a second stroke to set down its load. I and K extend and retract the arm. R and F raise and lower it. Drag to look around. C centres the view. V changes camera.</p>
- <p><strong>On the ground</strong> · Stop and press E to get out. Walk up to another vehicle and press E to enter. Tab opens the vehicle and attachment list. T couples the trailer, B loads or unloads nearby plant. H sounds the horn.</p>
- <p><strong>In flight</strong> · Hold W to take off. A and D bank, R and F change height. V switches to the overhead survey view. Press Space above a site for a €300 bonus. J opens jobs and L returns you to Knock.</p>
- <p><strong>On the move</strong> · M opens the map. Escape pauses. On phones use the steering pad, action button and vehicle menu. Progress saves on this browser after each job.</p>
+ <p><strong>Mouse or touch</strong> · Drag to look. Click the ground to walk. In the digger, scroll to change reach, click to use the bucket and right-click to tip. Open Steering pad to drive or Arm controls to move individual levers.</p>
+ <p><strong>In the cab</strong> · WASD or arrows move the tracks. Turn the cab with U and O, then press C to face forward. R and F lift and lower the boom. I and K change reach. The bracket keys open and curl the bucket.</p>
+ <p><strong>On contract</strong> · Hold Space to work on green. Hold X to line up. The grab needs a second stroke at the drop point. Q digs off the plan. Swing away and press G to tip the soil. Knock down a structure and you’ll pay up to €750 and owe a free job.</p>
+ <p><strong>On foot</strong> · E gets you out or into a nearby vehicle. WASD to walk, Shift to run, Space to jump. Right-click or press F to inspect. Press H to call Moss. Tab opens Vehicles. T couples the trailer and B loads or unloads the digger.</p>
+ <p><strong>In flight</strong> · Hold W to take off. A and D bank, R and F change height. Press V for an aerial view, Space to survey a site and J to take the job. L returns you to Knock.</p>
+ <p><strong>Out and about</strong> · V changes camera. Y switches daylight and blue hour. L toggles lights on the ground. N changes the radio and H sounds the horn. M opens the map. Z hides or shows the display. Escape pauses.</p>
  <button class="action primary wide" id="ok">Got it</button>`,
     close,
     true,
@@ -648,6 +919,7 @@ function settings(close = dismiss) {
    .join('')}
  <p class="note">The game fits the pixel budget to your screen shape. If frame times climb above 16.7 ms, try a lower setting.</p>
  <button class="wide action" id="stats">Performance display · ${s.stats ? 'On' : 'Off'}</button>
+ <button class="wide action" id="speech">Ray’s voice · ${s.voice ? 'On' : 'Off'}</button>
  <button class="wide action" id="volume">Sound · ${s.sound ? 'On' : 'Off'}</button>
  <button class="wide action primary" id="ok">Done</button>`,
     close,
@@ -664,6 +936,11 @@ function settings(close = dismiss) {
   )
   $('stats').onclick = () => {
     s.stats = !s.stats
+    save()
+    settings(close)
+  }
+  $('speech').onclick = () => {
+    s.voice = !s.voice
     save()
     settings(close)
   }
@@ -749,9 +1026,8 @@ for (const [id, code] of [
     if (code === 'Space' && game.active === 'plane') {
       survey(game)
       save()
-    } else if (code === 'Space' && game.active !== 'digger') {
-      enter(game)
-      game.look = null
+    } else if (code === 'Space' && game.active !== 'digger' && game.active !== 'foot') {
+      stepOut()
     } else keys.add(code)
   }
   btn.onlostpointercapture = () => keys.delete(code)

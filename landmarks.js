@@ -51,11 +51,147 @@ const markings = new T.MeshStandardMaterial({
   polygonOffsetUnits: -1,
 })
 
+// Keep each landmark batched by material. A collapse only rewrites the struck building's instance slots.
+const buildings = new WeakMap()
+const hidden = new T.Matrix4().makeScale(0.001, 0.001, 0.001).setPosition(0, -2, 0)
+const falling = new T.Matrix4()
+
+function fall(parts, elapsed) {
+  for (const { mesh, i, transform } of parts) {
+    const x = transform.elements[12],
+      y = transform.elements[13],
+      z = transform.elements[14]
+    const t = Math.max(0, elapsed - 0.11 * Math.abs(Math.sin(x + z)))
+    const drop = 4.9 * t * t
+    let pose = transform
+    if (t > 0) {
+      // Pitch around the centre of each piece. Long roof beams separate from the seat rows.
+      const angle = Math.min(1, drop / (y + 1)) * 0.38 * Math.cos(x + z)
+      pose = falling
+        .makeRotationX(angle)
+        .multiply(transform)
+        .setPosition(x, y - drop, z + t * angle)
+    }
+    const gone = elapsed > 3 || drop > y * 2 + 2
+    if (i === undefined) {
+      mesh.visible = !gone
+      mesh.matrix.copy(pose)
+      mesh.matrixWorldNeedsUpdate = true
+    } else {
+      mesh.setMatrixAt(i, gone ? hidden : pose)
+      mesh.instanceMatrix.needsUpdate = true
+    }
+  }
+}
+
+const concrete = new T.BoxGeometry()
+function wreckage({ id, w, d, x, z }) {
+  const count = Math.min(1150, Math.ceil(w * d * 0.7))
+  const rubble = new T.InstancedMesh(concrete, surfaces, count + 1)
+  rubble.name = id + ' rubble'
+  rubble.castShadow = rubble.receiveShadow = true
+  rubble.position.set(x, 0, z)
+  const tint = id === 'gaa-stand' ? 0xe4772e : id.startsWith('croke-') ? 0x37678b : 0x9b5638
+  const materials = [zinc, slate, 0xb7ab9e, 0x897e70, 0xb5b3a5, dark, tint]
+  const stone = new T.Object3D()
+  stone.scale.set(w, 0.15, d)
+  stone.position.y = 0.08
+  stone.updateMatrix()
+  rubble.setMatrixAt(0, stone.matrix)
+  rubble.setColorAt(0, new T.Color(0x736b60))
+  for (let i = 1; i <= count; i++) {
+    // Stable placement across repeat visits, without building any debris for intact sites.
+    const u = ((i * 0.754877666) % 1) - 0.5,
+      v = ((i * 0.569840296) % 1) - 0.5
+    const radius = 0.32 + Math.abs(Math.sin(i * 37)) * 0.55
+    const beam = i % 9 === 0
+    stone.scale.set(beam ? 3.7 : radius, 0.17 + radius * 0.24, beam ? 0.18 : radius * 0.89)
+    stone.rotation.set(Math.sin(i) * 0.46, i * 1.791, Math.cos(i) * 0.28)
+    stone.position.set(u * w, 0.16 + radius * (0.37 - 0.58 * (u * u + v * v)), v * d)
+    stone.updateMatrix()
+    rubble.setMatrixAt(i, stone.matrix)
+    rubble.setColorAt(i, new T.Color(materials[i % materials.length]))
+  }
+  return rubble
+}
+
+function dustSprite() {
+  const pixels = new Uint8Array(32 * 32 * 4)
+  for (let i = 0; i < 32 * 32; i++) {
+    const radius = Math.hypot((i % 32) - 15.5, Math.floor(i / 32) - 15.5)
+    pixels.set([255, 255, 255, 255 * Math.max(0, 1 - radius / 16) ** 2], i * 4)
+  }
+  const map = new T.DataTexture(pixels, 32, 32)
+  map.magFilter = T.LinearFilter
+  map.needsUpdate = true
+  return map
+}
+const dustMap = dustSprite()
+
+function dustCloud({ x, z, w, d }) {
+  const positions = []
+  const count = Math.min(440, Math.round(w * d * 0.42))
+  for (let i = 0; i < count; i++) {
+    positions.push(
+      (((i * 0.754877666) % 1) - 0.5) * w,
+      0.15 + ((i * 0.32378) % 1),
+      (((i * 0.569840296) % 1) - 0.5) * d,
+    )
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  const puffs = new T.Points(
+    geo,
+    new T.PointsMaterial({ color: 0xc9b694, map: dustMap, transparent: true, depthWrite: false }),
+  )
+  puffs.position.set(x, 0.22, z)
+  return puffs
+}
+
+export function updateDamage(root, damage, time) {
+  for (const building of buildings.get(root)) {
+    const hit = damage[building.block.id]
+    const elapsed = hit === undefined ? 0 : Math.min(3.2, Math.max(0, time - hit))
+    if (building.elapsed === elapsed) continue
+    building.elapsed = elapsed
+    fall(building.parts, elapsed)
+    if (elapsed > 0 && elapsed < 3.2) {
+      if (!building.dust) {
+        building.dust = dustCloud(building.block)
+        root.add(building.dust)
+      }
+      const { dust } = building
+      dust.material.opacity = 0.6 * Math.sin((elapsed * Math.PI) / 3.2)
+      dust.material.size = 3 + elapsed * 2
+      dust.scale.set(1 + elapsed * 0.03, elapsed * 1.25, 1 + elapsed * 0.03)
+    } else if (building.dust) {
+      root.remove(building.dust)
+      building.dust.geometry.dispose()
+      building.dust.material.dispose()
+      building.dust = null
+    }
+    if (elapsed > 0) {
+      if (!building.rubble) {
+        building.rubble = wreckage(building.block)
+        root.add(building.rubble)
+      }
+      building.rubble.scale.y = Math.min(1, elapsed * 1.2)
+    } else if (building.rubble) {
+      root.remove(building.rubble)
+      building.rubble.dispose()
+      building.rubble = null
+    }
+  }
+}
+
 function build(kind) {
   const group = new T.Group()
   group.name = kind
   const blocks = (group.userData.blocks = [])
   const batches = new Map()
+  const structures = []
+  buildings.set(group, structures)
+  let active
   let basis = new T.Matrix4()
   function place(x, z, angle, fn) {
     const parent = basis
@@ -66,12 +202,21 @@ function build(kind) {
   function block(x, z, w, d) {
     const p = V(x, 0, z).applyMatrix4(basis)
     const sideways = Math.abs(basis.elements[0]) < 0.5
-    blocks.push({ x: p.x, z: p.z, w: sideways ? d : w, d: sideways ? w : d })
+    const area = { x: p.x, z: p.z, w: sideways ? d : w, d: sideways ? w : d }
+    blocks.push(area)
+    return area
+  }
+  function building(id, label, x, z, w, d, fn) {
+    const area = Object.assign(block(x, z, w, d), { id, label })
+    active = { block: area, parts: [], elapsed: 0 }
+    structures.push(active)
+    fn()
+    active = undefined
   }
   function part(shape, color, x, y, z, w, h, d, q = rotate()) {
     if (!batches.has(shape)) batches.set(shape, [])
     const transform = new T.Matrix4().compose(V(x, y, z), q, V(w, h, d)).premultiply(basis)
-    batches.get(shape).push({ transform, color })
+    batches.get(shape).push({ transform, color, active })
   }
   function box(color, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) {
     part('box', color, x, y, z, w, h, d, rotate(rx, ry, rz))
@@ -125,6 +270,10 @@ function build(kind) {
     mesh.position.set(x, y, z)
     mesh.rotation.set(rx, ry, 0, 'YXZ')
     mesh.applyMatrix4(basis)
+    if (active) {
+      mesh.matrixAutoUpdate = false
+      active.parts.push({ mesh, transform: mesh.matrix.clone() })
+    }
     group.add(mesh)
   }
   function panes(x, y, z, w, h, n, frame = white) {
@@ -172,7 +321,8 @@ function build(kind) {
       const material = shape === 'marking' ? markings : surfaces
       const mesh = new T.InstancedMesh(geom, material, items.length)
       mesh.name = kind + ' ' + shape
-      for (const [i, { transform, color }] of items.entries()) {
+      for (const [i, { transform, color, active }] of items.entries()) {
+        active?.parts.push({ mesh, i, transform })
         mesh.setMatrixAt(i, transform)
         mesh.setColorAt(i, new T.Color(color))
       }
@@ -182,31 +332,32 @@ function build(kind) {
     }
     return group
   }
-  return { place, block, part, box, slab, stripe, cylinder, rod, sign, panes, roof, finish }
+  return { place, block, building, part, box, slab, stripe, cylinder, rod, sign, panes, roof, finish }
 }
 
-function yard({ block, box, slab, sign, panes, roof, rod }) {
-  block(0, -19, 40, 18)
+function yard({ building, box, slab, sign, panes, roof, rod }) {
   slab(0x9e9a88, 0, -18, 42, 19)
-  box(0x4c645a, 0, 3, -19, 40, 6, 18)
-  roof(0, 6, -19, 40, 2, 18, 0x546577)
-  for (let i = -19.8; i < 20; i += 0.42) box(0x627a6d, i, 3, -9.96, 0.07, 6, 0.06)
-  box(0xa6a598, 0, 0.68, -9.92, 40, 1.36, 0.18)
-  for (const x of [-15, -5, 5]) {
-    box(dark, x, 2.52, -9.78, 8.2, 5.04, 0.22)
-    box(zinc, x, 2.4, -9.64, 7.8, 4.8, 0.12)
-    for (let i = 0; i < 18; i++) box(0x738392, x, 0.24 + i * 0.26, -9.55, 7.8, 0.035, 0.075)
-    panes(x, 3.54, -9.53, 7.3, 0.51, 8, dark)
-    for (const s of [-1, 1]) {
-      const px = x + s * 4.2
-      rod(brass, [px, 0, -9.36], [px, 1.3, -9.36], 0.125)
-      for (let j = 0; j < 2; j++) box(dark, px, 0.73 + j * 0.37, -9.36, 0.25, 0.13, 0.25)
+  building('yard-shed', 'Ray’s workshop', 0, -19, 40, 18, () => {
+    box(0x4c645a, 0, 3, -19, 40, 6, 18)
+    roof(0, 6, -19, 40, 2, 18, 0x546577)
+    for (let i = -19.8; i < 20; i += 0.42) box(0x627a6d, i, 3, -9.96, 0.07, 6, 0.06)
+    box(0xa6a598, 0, 0.68, -9.92, 40, 1.36, 0.18)
+    for (const x of [-15, -5, 5]) {
+      box(dark, x, 2.52, -9.78, 8.2, 5.04, 0.22)
+      box(zinc, x, 2.4, -9.64, 7.8, 4.8, 0.12)
+      for (let i = 0; i < 18; i++) box(0x738392, x, 0.24 + i * 0.26, -9.55, 7.8, 0.035, 0.075)
+      panes(x, 3.54, -9.53, 7.3, 0.51, 8, dark)
+      for (const s of [-1, 1]) {
+        const px = x + s * 4.2
+        rod(brass, [px, 0, -9.36], [px, 1.3, -9.36], 0.125)
+        for (let j = 0; j < 2; j++) box(dark, px, 0.73 + j * 0.37, -9.36, 0.25, 0.13, 0.25)
+      }
     }
-  }
-  panes(13, 2, -9.79, 4.8, 1.7, 3)
-  box(0x1e3e39, 17.4, 1.27, -9.72, 1.5, 2.54, 0.24)
-  panes(17.4, 1.76, -9.62, 1, 0.92, 1, dark)
-  sign('RAY’S  PLANT  HIRE', 14.7, 4.44, -9.68, 9.3, 1.7, dark, '#ffb416')
+    panes(13, 2, -9.79, 4.8, 1.7, 3)
+    box(0x1e3e39, 17.4, 1.27, -9.72, 1.5, 2.54, 0.24)
+    panes(17.4, 1.76, -9.62, 1, 0.92, 1, dark)
+    sign('RAY’S  •  GROUNDWORKS', 14.7, 4.44, -9.68, 9.3, 1.7, dark, '#ffb416')
+  })
 }
 
 const builders = { yard, village, airport, gaa, croke, knock, dublin }
@@ -244,7 +395,7 @@ function church({ block, box, rod, part, panes, roof }, x, z) {
   rod(dark, [x - 0.64, 27.1, z - 3], [x + 0.64, 27.1, z - 3], 0.085)
 }
 function village(s) {
-  const { place, block, box, slab, sign, panes, roof, rod, part } = s
+  const { place, building, box, slab, sign, panes, roof, rod, part } = s
   const stores = [
     ['NÍ BHRIAIN   •   FLOWERS', 0xffedc4, 0x346655],
     ['DOYLE’S', 0xd3e0bb, 0x933b3a],
@@ -264,36 +415,37 @@ function village(s) {
     place(-55 + i * 9.85, 0, 0, () => {
       const h = 7 + (i % 3) * 0.42
       const z = -15.3 - (i % 2) * 0.34
-      block(0, z - 5, 9.82, 10)
-      box(wall, 0, h / 2, z - 5, 9.82, h, 10)
-      roof(0, h, z - 5, 9.45, 2.1, 10, i % 3 ? slate : 0x455361)
-      box(0x9c5e40, 3.7, h + 2, z - 5, 1.1, 2.4, 1.18)
-      box(0xcec0a3, 3.7, h + 3.2, z - 5, 1.25, 0.25, 1.3)
-      for (const x of [3.39, 4.01]) box(0xad674a, x, h + 3.51, z - 5, 0.3, 0.44, 0.32)
-      for (const x of [-3.15, 0, 3.15]) panes(x, h - 1.81, z + 0.045, 1.55, 2.04, 2)
-      box(white, 0, h - 0.19, z + 0.05, 9.85, 0.21, 0.23)
-      box(front, 0, 1.9, z + 0.08, 9.75, 3.75, 0.22)
-      for (const x of [-2.64, 2.64]) panes(x, 1.65, z + 0.26, 3.34, 2, 3, front)
-      box(dark, 0, 1.37, z + 0.21, 1.45, 2.74, 0.19)
-      panes(0, 1.8, z + 0.29, 1, 1.39, 1, front)
-      box(brass, 0.47, 1.17, z + 0.37, 0.08, 0.28, 0.1)
-      for (const x of [-4.7, -0.85, 0.85, 4.7]) {
-        box(front, x, 1.41, z + 0.31, 0.24, 2.82, 0.29)
-        box(0x222b33, x, 0.27, z + 0.33, 0.34, 0.54, 0.35)
-      }
-      box(front, 0, 3.32, z + 0.33, 9.73, 1.04, 0.42)
-      sign(name, 0, 3.34, z + 0.56, 9.21, 0.86, front)
-      box(brass, 0, 2.85, z + 0.5, 9.8, 0.05, 0.22)
-      box(front, 0, 3.89, z + 0.38, 9.85, 0.14, 0.53)
-      if (i === 2 || i === 0 || i === 6) {
-        for (let j = 0; j < 18; j++)
-          box(j % 2 ? white : front, -4.25 + 0.5 * j, 2.55, z + 1, 0.5, 0.075, 1.37, 0.28)
-        for (const x of [-2.56, 2.56]) {
-          box(0x8c6a47, x, 0.34, z + 0.99, 2.87, 0.59, 0.63)
-          for (let j = 0; j < 7; j++)
-            part('leaf', i === 2 ? 0xc76124 : 0xa62e55, x - 1.2 + j * 0.4, 0.79, z + 0.94, 0.26, 0.23, 0.33)
+      building('shop-' + i, name.replace(/ +/g, ' '), 0, z - 5, 9.82, 10, () => {
+        box(wall, 0, h / 2, z - 5, 9.82, h, 10)
+        roof(0, h, z - 5, 9.45, 2.1, 10, i % 3 ? slate : 0x455361)
+        box(0x9c5e40, 3.7, h + 2, z - 5, 1.1, 2.4, 1.18)
+        box(0xcec0a3, 3.7, h + 3.2, z - 5, 1.25, 0.25, 1.3)
+        for (const x of [3.39, 4.01]) box(0xad674a, x, h + 3.51, z - 5, 0.3, 0.44, 0.32)
+        for (const x of [-3.15, 0, 3.15]) panes(x, h - 1.81, z + 0.045, 1.55, 2.04, 2)
+        box(white, 0, h - 0.19, z + 0.05, 9.85, 0.21, 0.23)
+        box(front, 0, 1.9, z + 0.08, 9.75, 3.75, 0.22)
+        for (const x of [-2.64, 2.64]) panes(x, 1.65, z + 0.26, 3.34, 2, 3, front)
+        box(dark, 0, 1.37, z + 0.21, 1.45, 2.74, 0.19)
+        panes(0, 1.8, z + 0.29, 1, 1.39, 1, front)
+        box(brass, 0.47, 1.17, z + 0.37, 0.08, 0.28, 0.1)
+        for (const x of [-4.7, -0.85, 0.85, 4.7]) {
+          box(front, x, 1.41, z + 0.31, 0.24, 2.82, 0.29)
+          box(0x222b33, x, 0.27, z + 0.33, 0.34, 0.54, 0.35)
         }
-      }
+        box(front, 0, 3.32, z + 0.33, 9.73, 1.04, 0.42)
+        sign(name, 0, 3.34, z + 0.56, 9.21, 0.86, front)
+        box(brass, 0, 2.85, z + 0.5, 9.8, 0.05, 0.22)
+        box(front, 0, 3.89, z + 0.38, 9.85, 0.14, 0.53)
+        if (i === 2 || i === 0 || i === 6) {
+          for (let j = 0; j < 18; j++)
+            box(j % 2 ? white : front, -4.25 + 0.5 * j, 2.55, z + 1, 0.5, 0.075, 1.37, 0.28)
+          for (const x of [-2.56, 2.56]) {
+            box(0x8c6a47, x, 0.34, z + 0.99, 2.87, 0.59, 0.63)
+            for (let j = 0; j < 7; j++)
+              part('leaf', i === 2 ? 0xc76124 : 0xa62e55, x - 1.2 + j * 0.4, 0.79, z + 0.94, 0.26, 0.23, 0.33)
+          }
+        }
+      })
     }),
   )
   church(s, 50, -15)
@@ -431,13 +583,22 @@ function terminal(s) {
     cylinder(red, x, h, -84, 0.21, 0.33)
   }
   for (const x of [-72, 75]) {
-    block(x, -92, 28, 21)
-    box(zinc, x, 4.62, -92, 28, 9.24, 21)
-    roof(x, 9.24, -92, 28, 2.3, 21)
-    box(dark, x, 3.95, -81.4, 23.1, 7.9, 0.28)
-    for (let n = 0; n < 8; n++) box(0xc8d3d9, x - 10.16 + n * 2.9, 3.82, -81, 2.82, 7.64, 0.12)
-    panes(x, 5.3, -80.88, 22.94, 1.33, 16, zinc)
-    sign(x > 0 ? 'RESCUE  •  FIRE' : 'HANGAR  01', x, 8.65, -81.46, 14, 1.01, x > 0 ? red : dark)
+    s.building(
+      x > 0 ? 'airport-garage' : 'airport-hangar',
+      x > 0 ? 'Fire station' : 'Hangar 01',
+      x,
+      -92,
+      28,
+      21,
+      () => {
+        box(zinc, x, 4.62, -92, 28, 9.24, 21)
+        roof(x, 9.24, -92, 28, 2.3, 21)
+        box(dark, x, 3.95, -81.4, 23.1, 7.9, 0.28)
+        for (let n = 0; n < 8; n++) box(0xc8d3d9, x - 10.16 + n * 2.9, 3.82, -81, 2.82, 7.64, 0.12)
+        panes(x, 5.3, -80.88, 22.94, 1.33, 16, zinc)
+        sign(x > 0 ? 'RESCUE  •  FIRE' : 'HANGAR  01', x, 8.65, -81.46, 14, 1.01, x > 0 ? red : dark)
+      },
+    )
   }
 }
 function airport(s) {
@@ -552,123 +713,126 @@ function pitch(s) {
   }
 }
 function gaa(s) {
-  const { block, box, slab, sign, rod, panes } = s
+  const { building, box, slab, sign, rod, panes } = s
   pitch(s)
-  block(0, -48.3, 52, 9.3)
   slab(0x958d77, 0, -48, 59, 9, 0.045)
-  box(0xb4b8af, 0, 2.96, -52.7, 52, 5.9, 0.45)
-  for (const x of [-25.8, 25.8]) box(0xb4b8af, x, 2.91, -48.66, 0.35, 5.82, 8.52)
-  box(0x324a40, 0, 3, -52.25, 4, 6, 0.45)
-  sign('FR. O’HARA PARK', 0, 4.02, -51.97, 3.9, 0.67, 0x114932)
-  for (let i = 0; i < 8; i++) {
-    const y = 0.43 + i * 0.39,
-      z = -44.84 - i * 0.89
-    for (const side of [-1, 1]) {
-      box(0xc3b9a2, side * 13.4, y / 2, z, 23.7, y, 0.9)
-      box(0xe5e2c9, side * 13.4, y - 0.06, z + 0.45, 23.72, 0.1, 0.047)
-      for (let j = 0; j < 39; j++) {
-        const x = side * (2.43 + j * 0.58)
-        if (j === 17 || j === 18) continue
-        const hue = j % 4 === 0 ? 0xd46429 : 0xe37b30
-        box(hue, x, y + 0.1, z, 0.51, 0.11, 0.5)
-        box(hue, x, y + 0.35, z - 0.23, 0.51, 0.45, 0.095, -0.14)
+  building('gaa-stand', 'Sarsfields stand', 0, -48.3, 52, 9.3, () => {
+    box(0xb4b8af, 0, 2.96, -52.7, 52, 5.9, 0.45)
+    for (const x of [-25.8, 25.8]) box(0xb4b8af, x, 2.91, -48.66, 0.35, 5.82, 8.52)
+    box(0x324a40, 0, 3, -52.25, 4, 6, 0.45)
+    sign('FR. O’HARA PARK', 0, 4.02, -51.97, 3.9, 0.67, 0x114932)
+    for (let i = 0; i < 8; i++) {
+      const y = 0.43 + i * 0.39,
+        z = -44.84 - i * 0.89
+      for (const side of [-1, 1]) {
+        box(0xc3b9a2, side * 13.4, y / 2, z, 23.7, y, 0.9)
+        box(0xe5e2c9, side * 13.4, y - 0.06, z + 0.45, 23.72, 0.1, 0.047)
+        for (let j = 0; j < 39; j++) {
+          const x = side * (2.43 + j * 0.58)
+          if (j === 17 || j === 18) continue
+          const hue = j % 4 === 0 ? 0xd46429 : 0xe37b30
+          box(hue, x, y + 0.1, z, 0.51, 0.11, 0.5)
+          box(hue, x, y + 0.35, z - 0.23, 0.51, 0.45, 0.095, -0.14)
+        }
       }
     }
-  }
-  for (const x of [-24.9, -12.7, -1.5, 1.5, 12.7, 24.9]) {
-    box(0x225348, x, 3.1, -43.86, 0.19, 6.2, 0.23)
-    rod(zinc, [x, 5, -43.86], [x, 6.12, -46.5])
-    rod(white, [x, 6.14, -43.38], [x, 5.65, -53.09], 0.13)
-  }
-  box(0x3e6153, 0, 6.39, -48.18, 53, 0.28, 10.48, 0.058)
-  for (let i = 0; i < 106; i++) box(0x69867c, -26 + i * 0.5, 6.55, -48.18, 0.077, 0.089, 10.42, 0.058)
-  box(0x1e5838, 0, 6.36, -42.98, 53, 1.27, 0.28)
-  sign('C H A R L E S T O W N     S A R S F I E L D S', 0, 6.39, -42.81, 31, 1.18, 0x1e5838)
+    for (const x of [-24.9, -12.7, -1.5, 1.5, 12.7, 24.9]) {
+      box(0x225348, x, 3.1, -43.86, 0.19, 6.2, 0.23)
+      rod(zinc, [x, 5, -43.86], [x, 6.12, -46.5])
+      rod(white, [x, 6.14, -43.38], [x, 5.65, -53.09], 0.13)
+    }
+    box(0x3e6153, 0, 6.39, -48.18, 53, 0.28, 10.48, 0.058)
+    for (let i = 0; i < 106; i++) box(0x69867c, -26 + i * 0.5, 6.55, -48.18, 0.077, 0.089, 10.42, 0.058)
+    box(0x1e5838, 0, 6.36, -42.98, 53, 1.27, 0.28)
+    sign('C H A R L E S T O W N     S A R S F I E L D S', 0, 6.39, -42.81, 31, 1.18, 0x1e5838)
+  })
   for (const x of [-62, -33, 33, 62]) for (const z of [-45, 45]) flood(s, x, z, 15.2, true)
   for (const z of [43.25, -43.25])
     for (const side of [-1, 1]) {
       for (let i = 0; i < 6; i++)
         box(i % 2 ? 0x33704c : 0xf5ecd1, side * (30 + i * 7), 0.64, z, 6.91, 1, 0.13)
     }
-  block(48, -54, 24, 10)
-  box(0xefead7, 48, 1.9, -54, 24, 3.8, 10)
-  s.roof(48, 3.8, -54, 24, 2.2, 10)
-  for (let i = 0; i < 4; i++) panes(39 + 6 * i, 2.1, -48.9, 4.1, 1.51, 3)
+  building('gaa-clubhouse', 'Sarsfields clubhouse', 48, -54, 24, 10, () => {
+    box(0xefead7, 48, 1.9, -54, 24, 3.8, 10)
+    s.roof(48, 3.8, -54, 24, 2.2, 10)
+    for (let i = 0; i < 4; i++) panes(39 + 6 * i, 2.1, -48.9, 4.1, 1.51, 3)
+  })
 }
 
 function croke(s) {
-  const { place, block, box, rod, sign, panes } = s
+  const { place, building, box, rod, sign, panes } = s
   pitch(s)
   function terrace(length, hill, title) {
     const bays = Math.round(length / 12.5)
     const span = length / bays
     const depth = hill ? 23 : 33
-    block(0, -depth / 2, length, depth)
-    box(0x687075, 0, hill ? 5 : 12, -depth, length, hill ? 10 : 24, 1)
-    const tiers = hill
-      ? [[0, 0, 24, 0x89908d]]
-      : [
-          [0, 0, 19, 0x37678b],
-          [9, -14, 5, 0x2d846c],
-          [14, -17, 16, 0x386b92],
-        ]
-    for (const [rise, offset, rows, color] of tiers) {
-      for (let j = 0; j < rows; j++) {
-        const y = rise + 0.54 + j * (rise === 14 ? 0.59 : 0.45)
-        const z = offset - 0.86 * j - 0.5
-        box(0xb9b5a9, 0, y / 2, z, length, y, 0.87)
-        for (let i = 0; i < bays; i++) {
-          const x = -length / 2 + (i + 0.5) * span
-          if (i % 3 === 1 && j > rows - 6 && j < rows - 1 && !hill) {
-            box(dark, x, y + 0.06, z, 3, 0.14, 0.87)
-            continue
+    building('croke-' + title.toLowerCase().replace(' ', '-'), title, 0, -depth / 2, length, depth, () => {
+      box(0x687075, 0, hill ? 5 : 12, -depth, length, hill ? 10 : 24, 1)
+      const tiers = hill
+        ? [[0, 0, 24, 0x89908d]]
+        : [
+            [0, 0, 19, 0x37678b],
+            [9, -14, 5, 0x2d846c],
+            [14, -17, 16, 0x386b92],
+          ]
+      for (const [rise, offset, rows, color] of tiers) {
+        for (let j = 0; j < rows; j++) {
+          const y = rise + 0.54 + j * (rise === 14 ? 0.59 : 0.45)
+          const z = offset - 0.86 * j - 0.5
+          box(0xb9b5a9, 0, y / 2, z, length, y, 0.87)
+          for (let i = 0; i < bays; i++) {
+            const x = -length / 2 + (i + 0.5) * span
+            if (i % 3 === 1 && j > rows - 6 && j < rows - 1 && !hill) {
+              box(dark, x, y + 0.06, z, 3, 0.14, 0.87)
+              continue
+            }
+            box(j % 4 === 0 && !hill ? 0x3f7ba0 : color, x, y + 0.18, z, span - 1.6, 0.38, 0.48)
+            if (!hill) box(0x8db5cb, x, y + 0.39, z - 0.19, span - 1.6, 0.042, 0.08)
           }
-          box(j % 4 === 0 && !hill ? 0x3f7ba0 : color, x, y + 0.18, z, span - 1.6, 0.38, 0.48)
-          if (!hill) box(0x8db5cb, x, y + 0.39, z - 0.19, span - 1.6, 0.042, 0.08)
         }
       }
-    }
-    for (let i = 0; i <= bays; i++) {
-      const x = -length / 2 + i * span
-      if (hill) {
-        for (let j = 0; j < 5; j++) {
-          const y = 1.38 + 2.25 * j,
-            z = -5 * j * 0.86 - 0.5
-          rod(0xe4c657, [x - 4, y, z], [x + 4, y, z], 0.085)
-          for (const d of [-3.6, 3.6]) rod(0xe4c657, [x + d, y - 0.85, z], [x + d, y, z], 0.08)
+      for (let i = 0; i <= bays; i++) {
+        const x = -length / 2 + i * span
+        if (hill) {
+          for (let j = 0; j < 5; j++) {
+            const y = 1.38 + 2.25 * j,
+              z = -5 * j * 0.86 - 0.5
+            rod(0xe4c657, [x - 4, y, z], [x + 4, y, z], 0.085)
+            for (const d of [-3.6, 3.6]) rod(0xe4c657, [x + d, y - 0.85, z], [x + d, y, z], 0.08)
+          }
+        } else {
+          box(0x7f8687, x, 13, -33, 0.68, 26, 2)
+          rod(white, [x, 26, -32], [x, 27.5, 1.3], 0.3)
+          rod(white, [x, 31, -29], [x, 27.5, 1.3], 0.21)
+          for (let k = 0; k < 8; k++) {
+            const top = k % 2
+            rod(zinc, [x, 26 + top * 4, k * 3.2 - 29], [x, 30 - top * 4, k * 3.2 - 25.8], 0.12)
+          }
+          rod(0xd2dbe3, [x, 17.4, -33], [x, 29, -24], 0.37)
+          if (i < bays) {
+            box(0xb9c2c8, x + span / 2, 28.2, -16, span - 0.13, 0.33, 34, -0.065)
+            box(white, x + span / 2, 27.62, 1, span - 0.11, 0.8, 0.55)
+            box(0xecf3d9, x + span / 2, 26.83, -0.25, span * 0.7, 0.58, 0.67)
+          }
         }
+      }
+      if (!hill) {
+        panes(0, 12.58, -16, length - 0.2, 1.52, Math.round(length / 2.5), 0x6d8794)
+        box(0x243849, 0, 11.56, -15.71, length, 0.73, 0.32)
+        box(0x849eaa, 0, 8.52, -13.68, length, 0.83, 0.21)
+        sign(title, 0, 11.54, -15.5, 25, 0.75, 0x243849)
       } else {
-        box(0x7f8687, x, 13, -33, 0.68, 26, 2)
-        rod(white, [x, 26, -32], [x, 27.5, 1.3], 0.3)
-        rod(white, [x, 31, -29], [x, 27.5, 1.3], 0.21)
-        for (let k = 0; k < 8; k++) {
-          const top = k % 2
-          rod(zinc, [x, 26 + top * 4, k * 3.2 - 29], [x, 30 - top * 4, k * 3.2 - 25.8], 0.12)
-        }
-        rod(0xd2dbe3, [x, 17.4, -33], [x, 29, -24], 0.37)
-        if (i < bays) {
-          box(0xb9c2c8, x + span / 2, 28.2, -16, span - 0.13, 0.33, 34, -0.065)
-          box(white, x + span / 2, 27.62, 1, span - 0.11, 0.8, 0.55)
-          box(0xecf3d9, x + span / 2, 26.83, -0.25, span * 0.7, 0.58, 0.67)
-        }
+        box(0x244061, 0, 11, -22, length, 1.21, 0.38)
+        sign(title, 0, 11, -21.76, 16, 1.19, 0x244061)
+        box(0x162632, 0, 15, -20, 19, 7.3, 0.46)
+        sign('CROKE PARK', 0, 16.9, -19.7, 17, 2.1, 0x162632)
+        sign('MAYO     0–00       0–00     DUBLIN', 0, 14.4, -19.7, 18, 2.1, 0x162632, '#fced85')
       }
-    }
-    if (!hill) {
-      panes(0, 12.58, -16, length - 0.2, 1.52, Math.round(length / 2.5), 0x6d8794)
-      box(0x243849, 0, 11.56, -15.71, length, 0.73, 0.32)
-      box(0x849eaa, 0, 8.52, -13.68, length, 0.83, 0.21)
-      sign(title, 0, 11.54, -15.5, 25, 0.75, 0x243849)
-    } else {
-      box(0x244061, 0, 11, -22, length, 1.21, 0.38)
-      sign(title, 0, 11, -21.76, 16, 1.19, 0x244061)
-      box(0x162632, 0, 15, -20, 19, 7.3, 0.46)
-      sign('CROKE PARK', 0, 16.9, -19.7, 17, 2.1, 0x162632)
-      sign('MAYO     0–00       0–00     DUBLIN', 0, 14.4, -19.7, 18, 2.1, 0x162632, '#fced85')
-    }
-    for (let i = 0; i < 2 * bays; i++) {
-      const x = -length / 2 + (i + 0.5) * span * 0.5
-      box([0x278458, 0xf2eece, 0x278458, 0xba353b][i % 4], x, 0.67, 0.28, span * 0.5 - 0.17, 1.21, 0.14)
-    }
+      for (let i = 0; i < 2 * bays; i++) {
+        const x = -length / 2 + (i + 0.5) * span * 0.5
+        box([0x278458, 0xf2eece, 0x278458, 0xba353b][i % 4], x, 0.67, 0.28, span * 0.5 - 0.17, 1.21, 0.14)
+      }
+    })
   }
   place(0, -46, 0, () => terrace(150, false, 'CUSACK STAND'))
   place(0, 46, Math.PI, () => terrace(150, false, 'HOGAN STAND'))
@@ -824,17 +988,19 @@ function dublin(s) {
     for (let i = 0; i < 4; i++) {
       place((67 + i * 9.3) * side, 0, 0, () => {
         const h = 14.9 + (i % 2) * 1.6
-        block(0, -28, 9.3, 19)
-        box([0x864432, 0xa45b45, 0x985e53, 0x7f4e3a][i], 0, h / 2, -28, 9.23, h, 19)
-        box(cap, 0, h, -28, 9.41, 0.4, 19.2)
-        box(dark, 0, h + 0.25, -28, 9.1, 0.24, 18.75)
-        for (let floor = 0; floor < 4; floor++)
-          for (const px of [-3, 0, 3]) {
-            if (floor === 0 && px === 0)
-              box([dark, red, 0x185143, 0x345079][i], 0, 1.63, -18.48, 1.95, 3.26, 0.22)
-            else panes(px, 2.14 + (floor * h) / 4.15, -18.46, 1.42, 2.33, 2)
-          }
-        box(0x7e4034, 2, h + 1.5, -25, 2.15, 2.6, 0.89)
+        const number = i + 1 + (side > 0 ? 4 : 0)
+        s.building('quay-' + number, 'Quay house ' + number, 0, -28, 9.3, 19, () => {
+          box([0x864432, 0xa45b45, 0x985e53, 0x7f4e3a][i], 0, h / 2, -28, 9.23, h, 19)
+          box(cap, 0, h, -28, 9.41, 0.4, 19.2)
+          box(dark, 0, h + 0.25, -28, 9.1, 0.24, 18.75)
+          for (let floor = 0; floor < 4; floor++)
+            for (const px of [-3, 0, 3]) {
+              if (floor === 0 && px === 0)
+                box([dark, red, 0x185143, 0x345079][i], 0, 1.63, -18.48, 1.95, 3.26, 0.22)
+              else panes(px, 2.14 + (floor * h) / 4.15, -18.46, 1.42, 2.33, 2)
+            }
+          box(0x7e4034, 2, h + 1.5, -25, 2.15, 2.6, 0.89)
+        })
       })
     }
   }

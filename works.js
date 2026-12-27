@@ -3,6 +3,11 @@ import { point, distance, jobs } from './sites.js'
 import { ready, target, tip, driver } from './sim.js'
 import { batch } from './land.js'
 
+function cone(put, x, y) {
+  put(0x302c2c, x, y + 0.05, 0, 0.62, 0.105, 0.62)
+  put(0xf4540f, x, y + 0.47, 0, 0.25, 0.87, 0.25, 0, 'cone')
+  put(0xfef5dc, x, y + 0.48, 0, 0.153, 0.17, 0.153)
+}
 function section(job, i, done, rand) {
   const p = point(job, i)
   const root = new T.Group()
@@ -71,7 +76,8 @@ function section(job, i, done, rand) {
       rubble(42, 5.3, 0.78, 0xeaffff)
     }
     for (const s of [-1, 1]) rubble(23, 1.1, done ? 1.18 : 0.53, 0xe5edff, 3.81 * s)
-  } else if (id === 'protest') {
+  } else if (id === 'cones') cone(put, done ? 3.3 : 0, 0)
+  else if (id === 'protest') {
     const x = done ? 3.3 : 0
     put(0xff611f, x, 0.18, 0, 0.59, 0.36, 2.84)
     put(0xff591e, x, 0.53, 0, 0.36, 0.83, 2.76)
@@ -92,7 +98,8 @@ export function works(scene, g, random) {
   scene.add(group)
   const load = new T.Group()
   const { put, build } = batch(load)
-  if (g.job?.id === 'protest') {
+  if (g.job?.id === 'cones') cone(put, 0, -0.3)
+  else if (g.job?.id === 'protest') {
     put(0xf9692c, 0, 0, 0, 0.4, 0.7, 2.7)
     for (const z of [-0.9, 0, 0.9]) put(0xfff5df, 0, 0.1, z, 0.46, 0.39, 0.42)
   } else put(0x795133, 0, 0, 0, 3.2, 0.39, 0.38)
@@ -103,7 +110,7 @@ export function works(scene, g, random) {
     for (const job of jobs) {
       if (job.id === 'snow') continue
       const preview = new T.Group()
-      for (let i = 0; i < job.n; i++) preview.add(section(job, i, !!g.save.best[job.id], random))
+      for (let i = 0; i < job.n; i++) preview.add(section(job, i, job.id in g.save.best, random))
       group.add(preview)
       previews.push({ preview, job })
     }
@@ -132,6 +139,7 @@ export function works(scene, g, random) {
   const o = new T.Object3D()
   group.add(dust)
   return {
+    group,
     update() {
       for (const { preview, job } of previews) preview.visible = distance(job.origin, driver(g)) < 420
       rows.forEach(({ before, after }, i) => {
@@ -152,7 +160,7 @@ export function works(scene, g, random) {
         ring.position.set(p.x, 0.22, p.z)
         hint.position.set(p.x, 1.53 + Math.sin(g.time * 4) * 0.1, p.z)
       }
-      dust.visible = g.progress > 0
+      dust.visible = g.progress > 0 || g.stroke > 0.27 || g.time - g.scatter < 0.46
       if (dust.visible) {
         const t = tip(g)
         for (let j = 0; j < 48; j++) {

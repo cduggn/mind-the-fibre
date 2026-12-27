@@ -160,7 +160,10 @@ function crawler(p) {
 
 function digger(root, tier) {
   const p = new Parts()
-  crawler(p)
+  const track = new Parts()
+  crawler(track)
+  track.build(root, 'Chassis')
+  const turret = group(root, 'Turntable')
   p.panel(gold, 0, 1.6, [
     [-0.82, 0.7],
     [1.08, 0.7],
@@ -182,14 +185,17 @@ function digger(root, tier) {
   p.cylinder(ink, 0.595, 1.46, 0.69, 0.059, 0.42)
   p.cylinder(steel, 0.595, 1.68, 0.69, 0.065, 0.044)
   p.box(grey, -0.31, 0.98, 0.065, 1.07, 0.19, 1.34)
-  p.build(root, 'Chassis')
+  p.build(turret, 'Engine cover')
   root.scale.setScalar([1, 1.28, 1.68][tier])
   const badge = ['LU GANN', 'DIGBY', 'BO MOR'][tier]
-  const cab = cockpit(root, badge)
-  const arm = linkage(root, badge)
+  const cab = cockpit(turret, badge)
+  const arm = linkage(turret, badge)
+  const eye = V(-0.31, 1.94, 0.1)
   return {
-    eye: V(-0.31, 1.94, 0.1),
+    eye,
     update: (state = {}) => {
+      turret.rotation.y = state.swing || 0
+      eye.set(-0.31, 1.94, 0.1).applyAxisAngle(yAxis, turret.rotation.y)
       cab(!!state.inside)
       arm(state)
     },

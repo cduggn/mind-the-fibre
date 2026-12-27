@@ -9,7 +9,19 @@ export const places = {
   croke: { x: 2220, z: 920, name: 'Croke Park', model: 'croke' },
   dublin: { x: 2150, z: 1275, name: 'Dublin quays', model: 'dublin' },
 }
+export const coastStart = { x: -1460, z: 310 }
 export const roads = [
+  [
+    [-820, -45],
+    [-970, -22],
+    [-1110, 49],
+    [-1295, 64],
+    [-1400, 151],
+    [-1448, 248],
+    [-1449, 315],
+    [-1410, 465],
+    [-1300, 520],
+  ],
   [
     [-820, -45],
     [-328, -10],
@@ -286,4 +298,16 @@ export const tools = {
   flail: { name: 'Hedge flail', detail: '950 mm · rotary', price: 1250 },
   grab: { name: 'Hydraulic grab', detail: '1,000 mm · twin jaw', price: 2100 },
   blade: { name: 'Snow blade', detail: '2,200 mm · angled', price: 2500 },
+}
+export const penalty = {
+  ...jobs[1],
+  id: 'cones',
+  title: 'Collect the cones',
+  brief:
+    'The club has a job for you after training. Stack the cones on the other side of the touchline. Pat’s offered to supervise.',
+  verb: 'Stack cones',
+  fee: 0,
+  tool: 'grab',
+  n: 4,
+  step: 4,
 }

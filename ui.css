@@ -94,7 +94,7 @@ p {
       transparent 90%
     ),
     linear-gradient(0deg, #070e14b0, transparent 25%),
-    url(art/mayo.png) center 45% / cover;
+    url(art/groundwork.png) center 45% / cover;
 }
 #home header {
   position: absolute;
@@ -160,20 +160,25 @@ nav button,
   font-weight: 900;
 }
 h1 {
-  font-size: calc(10.3 * var(--u));
+  font-size: calc(7.15 * var(--u));
   letter-spacing: 0.002em;
   line-height: 0.91;
-  transform: skewX(-8deg);
+  transform: skewX(-5deg);
+  -webkit-text-stroke: 0.01em #101c20;
+  paint-order: stroke fill;
+  text-shadow: 0 4px 16px #08172770;
   transform-origin: bottom left;
   filter: drop-shadow(0 5px 1px #0e171c36);
 }
 h1 span {
   display: block;
-  font-size: 0.866em;
+  font-size: 0.76em;
+  letter-spacing: 0.08em;
   color: var(--sun);
 }
 .intro p {
   font-size: calc(1.48 * var(--u));
+  font-style: normal;
   font-weight: 600;
   letter-spacing: 0.004em;
   margin: calc(1.14 * var(--u)) 0 calc(2.6 * var(--u));
@@ -270,7 +275,7 @@ footer span:first-child {
     background:
       linear-gradient(180deg, #07111cba, transparent 40%, #0a111658 54%, #081016 89%),
       linear-gradient(90deg, #091925db, transparent 70%),
-      url(art/mayo.png) 75% 0 / auto 70% no-repeat,
+      url(art/groundwork.png) 77% 0 / auto 63% no-repeat,
       #081016;
   }
   #home header {
@@ -296,7 +301,7 @@ footer span:first-child {
     justify-content: end;
   }
   h1 {
-    font-size: min(14.5vw, 9dvh);
+    font-size: min(11.7vw, 7.4dvh);
   }
   .intro p {
     margin: 1.2dvh 0 auto;
@@ -308,7 +313,7 @@ footer span:first-child {
   }
   nav button {
     min-height: 0;
-    height: 6.6dvh;
+    height: 5.85dvh;
     font-size: min(5.5vw, 3.2dvh);
   }
   footer {
@@ -797,8 +802,8 @@ button.link {
 #pad {
   display: none;
 }
-.touch #pad,
-.touch #touchActions {
+:is(.touch, .steer) #pad,
+:is(.touch, .steer) #touchActions {
   --pad: min(30vw, 29dvh, 142px);
   display: flex;
   position: absolute;
@@ -806,7 +811,7 @@ button.link {
   pointer-events: auto;
   touch-action: none;
 }
-.touch #pad {
+:is(.touch, .steer) #pad {
   width: var(--pad);
   height: var(--pad);
   left: 20px;
@@ -871,34 +876,34 @@ button.link {
 #touchActions button:active {
   filter: brightness(0.7);
 }
-.touch #gps {
+:is(.touch, .steer) #gps {
   display: none;
 }
-.touch #speed {
+:is(.touch, .steer) #speed {
   bottom: calc(16px + min(30vw, 29dvh, 142px));
 }
-.touch #hint {
+:is(.touch, .steer) #hint {
   bottom: 16px;
   max-width: calc(100vw - 325px);
   font-size: 14px;
 }
-.touch #hint small {
+:is(.touch, .steer) #hint small {
   display: none;
 }
 @media (max-width: 600px) {
-  .touch #hint {
+  :is(.touch, .steer) #hint {
     bottom: calc(24px + min(30vw, 29dvh, 142px));
     max-width: 85vw;
   }
-  .touch #speed {
+  :is(.touch, .steer) #speed {
     top: 60px;
     bottom: auto;
     font-size: 11px;
   }
-  .touch #speed small {
+  :is(.touch, .steer) #speed small {
     display: none;
   }
-  .touch #speed b {
+  :is(.touch, .steer) #speed b {
     font-size: 16px;
   }
   #hud .utils button {
@@ -936,4 +941,152 @@ button.link {
 
 .note a {
   color: inherit;
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .intro {
+    top: 51%;
+  }
+  .intro h1 {
+    font-size: 10.5dvh;
+  }
+  .intro p {
+    font-size: 3.1dvh;
+    margin: 1.9dvh 0;
+  }
+  .intro nav button {
+    height: 8.1dvh;
+    min-height: 0;
+  }
+}
+#belt {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  left: var(--edge);
+  top: calc(var(--edge) + 108px);
+}
+#belt button,
+#levers button {
+  padding: 8px 11px;
+  background: #0a141cd9;
+  color: #eef6fa;
+  text-align: left;
+  justify-content: start;
+  border: 1px solid #ffffff3d;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  backdrop-filter: blur(9px);
+  min-height: 31px;
+}
+#belt button:first-child {
+  background: var(--sun);
+  color: #152025;
+}
+#belt button:hover,
+#levers button:active {
+  background: #374957;
+  color: white;
+}
+#belt button:disabled {
+  opacity: 0.63;
+}
+#levers {
+  position: absolute;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  left: calc(var(--edge) + 128px);
+  top: calc(var(--edge) + 109px);
+  padding: 7px;
+  gap: 6px;
+  max-width: 290px;
+}
+#levers button {
+  touch-action: none;
+  justify-content: space-between;
+}
+#caption {
+  position: absolute;
+  bottom: 122px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 55%;
+  text-align: center;
+  background: #080e15bf;
+  color: white;
+  padding: 7px 12px;
+  border-radius: 3px;
+  font-size: clamp(14px, 1.3vw, 20px);
+  line-height: 1.35;
+}
+#caption b {
+  color: var(--sun);
+}
+.touch #steer,
+.clean #hud {
+  display: none;
+}
+@media (max-height: 660px), (max-width: 800px) {
+  #belt {
+    top: 90px;
+    gap: 3px;
+  }
+  #belt button,
+  #levers button {
+    font-size: 11px;
+    padding: 5px 8px;
+    min-height: 27px;
+  }
+  #levers {
+    top: 90px;
+    left: 116px;
+    max-width: 246px;
+  }
+  #levers kbd {
+    display: none;
+  }
+  #belt button {
+    width: 101px;
+  }
+  #caption {
+    bottom: 100px;
+  }
+}
+@media (max-height: 520px) {
+  #belt {
+    top: 72px;
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 3px;
+  }
+  #belt button {
+    font-size: 10px;
+    width: 86px;
+    padding: 5px;
+  }
+  #levers {
+    left: 190px;
+    top: 72px;
+  }
+  #gps {
+    width: 70px;
+  }
+  #caption {
+    bottom: 86px;
+    max-width: 50%;
+  }
+}
+@media (max-width: 600px) {
+  #levers {
+    width: calc(100vw - 130px);
+  }
+  #caption {
+    bottom: 202px;
+    max-width: 94%;
+  }
+  #belt {
+    top: 87px;
+  }
 }

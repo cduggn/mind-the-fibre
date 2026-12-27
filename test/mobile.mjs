@@ -13,6 +13,13 @@ try {
   await page.waitForFunction(() => document.querySelector('#location').textContent.includes('1/6'))
   await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await shot('phonecab')
+  await page.locator('#exit').tap()
+  await page.getByRole('button', { name: 'Jump', exact: true }).waitFor()
+  await page.locator('#moss').tap()
+  await page.locator('#use').tap()
+  await page.locator('#exit').tap()
+  await page.locator('#hydraulics').tap()
+  await page.getByRole('button', { name: 'Extend' }).waitFor()
   if (errors.length) throw Error(errors.join())
 } finally {
   await browser.close()

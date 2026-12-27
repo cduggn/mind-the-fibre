@@ -1,0 +1,143 @@
+import { open } from './open.mjs'
+import assert from 'node:assert/strict'
+const { browser, page, click, shot, errors } = await open(1300, 775)
+const press = (key) => page.keyboard.press(key)
+const wait = (sel) => page.locator(sel).waitFor()
+const btn = (sel) => page.locator(sel).click()
+const progress = () => page.evaluate(() => JSON.parse(localStorage.getItem('rays-plant-hire-1')))
+const hold = async (key, ms) => {
+  await page.keyboard.down(key)
+  await page.waitForTimeout(ms)
+  await page.keyboard.up(key)
+}
+const audios = () => page.evaluate(() => window.recorded)
+try {
+  await page.addInitScript(() => {
+    window.recorded = []
+    const connect = AudioNode.prototype.connect
+    AudioNode.prototype.connect = function (node, ...args) {
+      if (node instanceof AudioDestinationNode) {
+        const analyser = this.context.createAnalyser()
+        connect.call(this, analyser)
+        window.masterMeter = analyser
+      }
+      return connect.call(this, node, ...args)
+    }
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const sec = this.buffer.duration
+      if (sec > 4) {
+        const x = this.buffer.getChannelData(0)
+        let peak = 0
+        for (let i = 0; i < x.length; i += 120) peak = Math.max(peak, Math.abs(x[i]))
+        window.recorded.push({ sec, start: args[1], peak })
+      }
+      return start.apply(this, args)
+    }
+  })
+  await page.reload()
+  await click('Atlantic coast')
+  await wait('#world')
+  await page.waitForFunction(() => {
+    const meter = window.masterMeter
+    if (!meter) return false
+    const samples = new Float32Array(meter.fftSize)
+    meter.getFloatTimeDomainData(samples)
+    return samples.some((value) => Math.abs(value) > 0.015)
+  })
+  await page.waitForTimeout(1400)
+  await shot('walk')
+  await page.waitForFunction(() => window.recorded.length >= 5, null, { timeout: 16000 })
+  console.log('Decoded audio', await audios())
+  assert.ok((await audios()).every((a) => a.peak > 0.001))
+  await page.mouse.click(710, 520)
+  await page.waitForTimeout(720)
+  await press('h')
+  await press('Space')
+  await page.waitForTimeout(270)
+  await shot('jump')
+  await press('y')
+  await page.waitForTimeout(500)
+  await shot('beachday')
+  await press('Escape')
+  await click('Main menu')
+  await click('Free roam')
+  await wait('#world')
+  await btn('#steer')
+  await wait('#pad')
+  const pad = await page.locator('#pad').boundingBox()
+  await page.mouse.move(pad.x + pad.width / 2, pad.y + 7)
+  await page.mouse.down()
+  await page.waitForFunction(() => Number(document.querySelector('#speed b').innerText) > 0)
+  await page.mouse.up()
+  await btn('#steer')
+  await btn('#radio')
+  await page.getByText('Atlantic · 90s', { exact: true }).waitFor()
+  await page.mouse.move(660, 500)
+  await page.mouse.down()
+  await page.mouse.move(760, 470, { steps: 10 })
+  await page.mouse.up()
+  await page.waitForTimeout(1100)
+  assert.ok(await page.locator('#tip').isDisabled())
+  await press('c')
+  await page.mouse.click(634, 443)
+  await page.waitForFunction(() => !document.querySelector('#tip').disabled)
+  await hold('u', 970)
+  await page.mouse.click(650, 465, { button: 'right' })
+  await page.waitForFunction(() => document.querySelector('#tip').disabled)
+  await shot('drop')
+  await btn('#exit')
+  await page.getByText('On foot', { exact: true }).first().waitFor()
+  await btn('#inspect')
+  await wait('#caption')
+  await shot('inspect')
+  await click('Vehicles')
+  await btn('[data-vehicle=pickup]')
+  await hold('w', 450)
+  await btn('#exit')
+  await wait('#moss')
+  await press('Escape')
+  await click('Main menu')
+  console.log('Walk, mouse, swing, tip, pickup, exit, inspection and radio reached')
+  await click('Job board')
+  await btn('[data-job="1"]')
+  await click('Start job')
+  await wait('#world')
+  await page.waitForTimeout(450)
+  await shot('club')
+  await hold('a', 1730)
+  await hold('w', 920)
+  await page.getByText('Demolish', { exact: true }).waitFor({ timeout: 2600 })
+  await btn('#dig')
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('rays-plant-hire-1')).owed)
+  await page.waitForTimeout(600)
+  await shot('fall')
+  await page.waitForTimeout(1750)
+  await shot('wreck')
+  assert.equal((await progress()).cash, 1100)
+  await page.reload()
+  await click('Job board')
+  await wait('[data-job="-1"]')
+  await shot('bill')
+  await btn('[data-job="-1"]')
+  await click('Start job')
+  await wait('#world')
+  await page.keyboard.down('x')
+  await page.keyboard.down('Space')
+  await page.getByText('Job complete', { exact: true }).waitFor({ timeout: 48000 })
+  await page.keyboard.up('Space')
+  await page.keyboard.up('x')
+  assert.equal((await progress()).cash, 1100)
+  assert.equal((await progress()).owed, false)
+  await click('Walk the finished site')
+  await wait('#moss')
+  assert.equal((await progress()).cash, 1100)
+  assert.deepEqual(errors, [])
+  console.log('Demolition, debt persistence, cone duty and free contract passed')
+} catch (e) {
+  await shot('off-fail')
+  console.error((await page.locator('body').innerText()).slice(-500), errors)
+  throw e
+} finally {
+  await browser.close()
+}

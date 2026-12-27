@@ -114,6 +114,7 @@ export function countryside(scene, random, blocks) {
     [2150, 1275, 350, 189],
   ]
   function clear(x, z) {
+    if (x < -1435) return false
     if (protectedAreas.some(([a, b, w, d]) => Math.abs(x - a) < w / 2 && Math.abs(z - b) < d / 2))
       return false
     for (const [p, rot, len] of segments) {

@@ -8,7 +8,7 @@ export async function open(w = 1440, h = 900, touch = false) {
   })
   const page = await browser.newPage({ viewport: { width: w, height: h }, hasTouch: touch })
   const errors = []
-  page.setDefaultTimeout(7500)
+  page.setDefaultTimeout(process.env.URL ? 20000 : 7500)
   page.on('pageerror', (e) => {
     errors.push(e.message)
     console.error(e.message)

@@ -1,0 +1,18 @@
+export const lines = {
+  house: [0.17, 3.3, "You wouldn't see it from my house."],
+  straight: [4.27, 2.97, "Straight as a dog's hind leg."],
+  plaster: [7.97, 2.97, 'Sure the plasterer will sort it.'],
+  painter: [11.67, 2.97, 'Sure the painter will sort it.'],
+  twice: [15.37, 3.63, "Cut it twice and it's still too short."],
+  rival: [19.77, 4.95, "There's Pat Pending. A great man for the tea and the shovel-leaning."],
+  pat: [25.47, 4.29, "He priced that job by the hour. You'd know it."],
+  dog: [30.57, 4.62, "Mind the gate, Moss. You're the only one here with sense."],
+  hole: [35.97, 3.63, 'Right. Who marked that out? Ah. I did.'],
+  roof: [40.37, 3.63, "Well, that'll let a bit of light in."],
+  match: [44.77, 5.28, 'That was over the bar. I had a better view than the umpire.'],
+  speed: [50.87, 3.63, "You'd get more speed out of a funeral."],
+  slow: [55.27, 3.96, "That wouldn't pull the skin off a rice pudding."],
+  coast: [59.97, 3.96, "You'd nearly pay them to work out here. Nearly."],
+  end: [64.67, 3.63, "That's grand. Leave it before we improve it."],
+  fine: [69.07, 3.3, 'There goes the profit. And the deposit.'],
+}
