@@ -1,6 +1,6 @@
 # Mind the Fibre
 
-[Play in your browser](https://cduggn.github.io/rays-plant-hire/)
+[Play in your browser](https://cduggn.github.io/mind-the-fibre/)
 
 Choose **Atlantic coast** to walk the headland with Moss at blue hour. Click the ground to walk, drag to look around and press **H** to call him. Choose **Free roam** to drive straight out of the yard.
 
@@ -47,7 +47,7 @@ Hold **W** on runway 08 to take off. Use **A** and **D** to bank, **R** and **F*
 
 ## Display and testing
 
-The game starts in 3D when WebGL 2 is available. If 3D fails to load or the browser loses graphics access, the same job continues in an overhead view. [Play without WebGL](https://cduggn.github.io/rays-plant-hire/?view=plan) to go straight to that view. It uses the same saves, tools and controls. V changes map scale and orientation in place of cab cameras.
+The game starts in 3D when WebGL 2 is available. If 3D fails to load or the browser loses graphics access, the same job continues in an overhead view. [Play without WebGL](https://cduggn.github.io/mind-the-fibre/?view=plan) to go straight to that view. It uses the same saves, tools and controls. V changes map scale and orientation in place of cab cameras.
 
 **Settings** includes three render budgets and a performance display. [Graphics and frame times](PERFORMANCE.md) explains what the numbers mean. The [reference notes](REFERENCES.md) cover the fictional geography, source photos, news references and credits.
 
